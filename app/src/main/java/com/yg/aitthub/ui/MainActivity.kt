@@ -22,6 +22,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -184,12 +190,12 @@ fun AppRoot() {
 private fun TabIcon(icon: ImageVector, label: String, selected: Boolean) {
     val scale by animateFloatAsState(
         targetValue = if (selected) 1.12f else 1f,
-        animationSpec = Motion.indicator(),
+        animationSpec = Motion.press(),
         label = "tabScale",
     )
     val lift by animateFloatAsState(
         targetValue = if (selected) -1.5f else 0f,
-        animationSpec = Motion.indicator(),
+        animationSpec = Motion.press(),
         label = "tabLift",
     )
     Icon(

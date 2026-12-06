@@ -116,7 +116,7 @@ class TtsEngine(
         )
 
         if (useCache) {
-            cache.get(cacheKey)?.let { return@withPermit it }
+            cache.get(cacheKey)?.let { return@withLimit it }
         }
 
         val audio = provider.synthesize(ctx, text, params)

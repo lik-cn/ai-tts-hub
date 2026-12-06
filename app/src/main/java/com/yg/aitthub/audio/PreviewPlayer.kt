@@ -33,11 +33,11 @@ class PreviewPlayer(private val cacheDir: File) {
         player = MediaPlayer().apply {
             setDataSource(f.absolutePath)
             setOnCompletionListener {
-                isPlaying = false
+                this@PreviewPlayer.isPlaying = false
                 onDone()
             }
             setOnErrorListener { _, _, _ ->
-                isPlaying = false
+                this@PreviewPlayer.isPlaying = false
                 onDone()
                 true
             }

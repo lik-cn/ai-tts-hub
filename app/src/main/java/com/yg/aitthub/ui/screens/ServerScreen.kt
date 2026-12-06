@@ -85,7 +85,8 @@ fun ServerScreen(nav: NavController) {
             kotlinx.coroutines.delay(400)
             reachable = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
-                    val c = java.net.HttpURLConnection(java.net.URL("http://127.0.0.1:$port/health"))
+                    val c = java.net.URL("http://127.0.0.1:$port/health")
+                        .openConnection() as java.net.HttpURLConnection
                     c.connectTimeout = 1500
                     c.readTimeout = 1500
                     val ok = c.responseCode == 200

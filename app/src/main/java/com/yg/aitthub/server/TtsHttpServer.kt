@@ -18,7 +18,7 @@ import java.io.ByteArrayInputStream
  *
  * 协议依据 Legado 3.0 HttpReadAloudService.kt 实测行为：
  * - Legado 用 URL 规则模板把 {{speakText}} / {{speakSpeed}} 拼进请求
- * - 响应 Content-Type 必须是音频类型（audio/*），否则 Legado 视为错误并抛出响应正文
+ * - 响应 Content-Type 必须是音频类型（audio 开头的 MIME），否则 Legado 视为错误并抛出响应正文
  * - speakSpeed 取值范围 5..50，值越大越快；换算倍率 = speakSpeed / 10f
  *
  * 因此本服务提供两种入参形态，覆盖 Legado 两种常见规则写法：
@@ -166,7 +166,7 @@ class TtsHttpServer(
             } ?: throw TtsError.Network("合成超时")
         }
 
-        // 关键：Content-Type 必须是 audio/*，Legado 据此判断成功
+        // 关键：Content-Type 必须是 audio 开头的 MIME，Legado 据此判断成功
         return newFixedLengthResponse(
             Response.Status.OK,
             audio.mimeType,
