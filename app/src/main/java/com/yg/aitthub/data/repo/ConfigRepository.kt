@@ -1,0 +1,144 @@
+package com.yg.aitthub.data.repo
+
+import android.content.Context
+import com.yg.aitthub.data.model.ApiConfig
+import com.yg.aitthub.data.model.AppState
+import com.yg.aitthub.data.model.ServerConfig
+import com.yg.aitthub.data.model.VoiceRecord
+import com.yg.aitthub.data.model.VoiceSettings
+import com.yg.aitthub.data.secure.SecretStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/**
+ * 唯一数据源。JSON 落盘（filesDir/state.json），原子写入。
+ *
+ * 用 JSON 而非 Room 的理由：配置量小（几十条），无需迁移框架，
+ * 且天然支持导出/导入与本地服务进程内读取。
+ */
+class ConfigRepository(context: Context) {
+
+    private val file = File(context.filesDir, "state.json")
+    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
+    val secrets = SecretStore(context)
+
+    private val _state = MutableStateFlow(load())
+    val state: StateFlow<AppState> = _state.asStateFlow()
+
+    private fun load(): AppState {
+        if (!file.exists()) return AppState()
+        return runCatching {
+            json.decodeFromString(AppState.serializer(), file.readText())
+        }.getOrElse { AppState() }
+    }
+
+    private suspend fun persist(newState: AppState) = withContext(Dispatchers.IO) {
+        _state.value = newState
+        val tmp = File(file.parentFile, "state.json.tmp")
+        tmp.writeText(json.encodeToString(AppState.serializer(), newState))
+        if (!tmp.renameTo(file)) {
+            file.writeText(tmp.readText())
+            tmp.delete()
+        }
+    }
+
+    // ---------- API 配置 ----------
+
+    suspend fun upsertConfig(config: ApiConfig, apiKey: String?) {
+        val cur = _state.value
+        val exists = cur.configs.any { it.id == config.id }
+        val configs = if (exists) cur.configs.map { if (it.id == config.id) config else it }
+        else cur.configs + config
+        if (apiKey != null) secrets.putApiKey(config.id, apiKey)
+        persist(cur.copy(configs = configs))
+    }
+
+    suspend fun deleteConfig(id: String) {
+        val cur = _state.value
+        secrets.remove(id)
+        persist(
+            cur.copy(
+                configs = cur.configs.filterNot { it.id == id },
+                voices = cur.voices.filterNot { it.configId == id },
+                settings = cur.settings.filterNot { it.configId == id },
+                active = if (cur.active.configId == id) com.yg.aitthub.data.model.ActiveSelection() else cur.active,
+            )
+        )
+    }
+
+    fun apiKeyOf(configId: String): String = secrets.getApiKey(configId)
+
+    // ---------- 音色 ----------
+
+    suspend fun replaceVoices(configId: String, model: String, voices: List<VoiceRecord>) {
+        val cur = _state.value
+        // 同一 config+model 的自动音色整体替换，保留手动添加的
+        val kept = cur.voices.filterNot { it.configId == configId && it.model == model && !it.manual }
+        persist(cur.copy(voices = kept + voices))
+    }
+
+    suspend fun addManualVoice(record: VoiceRecord) {
+        val cur = _state.value
+        if (cur.voices.any { it.configId == record.configId && it.voiceId == record.voiceId }) return
+        persist(cur.copy(voices = cur.voices + record))
+    }
+
+    suspend fun deleteVoice(configId: String, voiceId: String) {
+        val cur = _state.value
+        persist(
+            cur.copy(
+                voices = cur.voices.filterNot { it.configId == configId && it.voiceId == voiceId },
+                settings = cur.settings.filterNot { it.configId == configId && it.voiceId == voiceId },
+            )
+        )
+    }
+
+    fun voicesFor(configId: String, model: String? = null): List<VoiceRecord> {
+        val s = _state.value
+        return s.voices.filter { it.configId == configId && (model == null || it.model == model) }
+    }
+
+    // ---------- 参数设置 ----------
+
+    suspend fun saveSettings(settings: VoiceSettings) {
+        val cur = _state.value
+        val list = cur.settings.filterNot {
+            it.configId == settings.configId && it.voiceId == settings.voiceId
+        } + settings
+        persist(cur.copy(settings = list))
+    }
+
+    fun settingsFor(configId: String, voiceId: String): VoiceSettings? {
+        return _state.value.settings.firstOrNull {
+            it.configId == configId && it.voiceId == voiceId
+        }
+    }
+
+    // ---------- 当前选择 ----------
+
+    suspend fun setActive(configId: String?, voiceId: String?) {
+        persist(_state.value.copy(active = com.yg.aitthub.data.model.ActiveSelection(configId, voiceId)))
+    }
+
+    // ---------- 服务配置 ----------
+
+    suspend fun saveServerConfig(cfg: ServerConfig) {
+        persist(_state.value.copy(server = cfg))
+    }
+
+    // ---------- 导入导出 ----------
+
+    fun exportJson(): String = json.encodeToString(AppState.serializer(), _state.value)
+
+    suspend fun importJson(text: String): Result<Unit> = runCatching {
+        val parsed = json.decodeFromString(AppState.serializer(), text)
+        persist(parsed)
+    }
+
+    fun stateSnapshot(): AppState = _state.value
+}

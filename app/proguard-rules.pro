@@ -1,0 +1,9 @@
+-dontwarn org.nanohttpd.**
+-keep class org.nanohttpd.** { *; }
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**
+-keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
+-keepclasseswithmembers class kotlinx.serialization.json.** { kotlinx.serialization.KSerializer serializer(...); }
+-keep,includedescriptorclasses class com.yg.aitthub.**$$serializer { *; }
+-keepclassmembers class com.yg.aitthub.** { *** Companion; }
+-keepclasseswithmembers class com.yg.aitthub.** { kotlinx.serialization.KSerializer serializer(...); }

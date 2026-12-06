@@ -1,0 +1,207 @@
+package com.yg.aitthub.ui
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.yg.aitthub.ui.screens.ApiEditScreen
+import com.yg.aitthub.ui.screens.ApiListScreen
+import com.yg.aitthub.ui.screens.HomeScreen
+import com.yg.aitthub.ui.screens.ParamsScreen
+import com.yg.aitthub.ui.screens.PreviewScreen
+import com.yg.aitthub.ui.screens.ServerScreen
+import com.yg.aitthub.ui.screens.SettingsScreen
+import com.yg.aitthub.ui.screens.VoiceScreen
+import com.yg.aitthub.ui.theme.AiTtsHubTheme
+import com.yg.aitthub.ui.theme.Motion
+
+/**
+ * 入口 Activity。
+ * 通知权限只在 T+ 请求；拒绝不影响主流程（服务仍可运行，只是通知不可见）。
+ */
+class MainActivity : ComponentActivity() {
+
+    private val notifPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        setContent {
+            AiTtsHubTheme {
+                AppRoot()
+            }
+        }
+    }
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab("home", "首页", Icons.Filled.Home),
+    Tab("api", "API", Icons.Filled.Cloud),
+    Tab("voices", "音色", Icons.Filled.GraphicEq),
+    Tab("server", "服务", Icons.Filled.WifiTethering),
+    Tab("settings", "设置", Icons.Filled.Tune),
+)
+
+@Composable
+fun AppRoot() {
+    val nav = rememberNavController()
+    val backStack by nav.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route
+    val showBar = tabs.any { it.route == currentRoute }
+
+    val snackbar = remember { SnackbarHostState() }
+    val vm = rememberMainViewModel()
+    MessageHost(vm, snackbar)
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (showBar) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                ) {
+                    tabs.forEach { tab ->
+                        val selected =
+                            backStack?.destination?.hierarchy?.any { it.route == tab.route } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.startDestinationId) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { TabIcon(tab.icon, tab.label, selected) },
+                            label = {
+                                Text(
+                                    tab.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.SemiBold
+                                    else FontWeight.Normal,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            navController = nav,
+            startDestination = "home",
+            modifier = Modifier.padding(padding),
+            enterTransition = {
+                androidx.compose.animation.fadeIn(tween(Motion.PAGE_ENTER)) +
+                        androidx.compose.animation.slideInHorizontally(tween(Motion.PAGE_ENTER)) { it / 14 }
+            },
+            exitTransition = {
+                androidx.compose.animation.fadeOut(tween(Motion.PAGE_EXIT))
+            },
+            popEnterTransition = {
+                androidx.compose.animation.fadeIn(tween(Motion.PAGE_ENTER))
+            },
+            popExitTransition = {
+                androidx.compose.animation.fadeOut(tween(Motion.PAGE_EXIT)) +
+                        androidx.compose.animation.slideOutHorizontally(tween(Motion.PAGE_EXIT)) { it / 14 }
+            },
+        ) {
+            composable("home") { HomeScreen(nav) }
+            composable("api") { ApiListScreen(nav) }
+            composable("api/edit?configId={configId}") { entry ->
+                val cid = entry.arguments?.getString("configId")?.takeIf { it != "new" }
+                ApiEditScreen(nav, cid)
+            }
+            composable("voices") { VoiceScreen(nav) }
+            composable("params") { ParamsScreen(nav) }
+            composable("preview") { PreviewScreen(nav) }
+            composable("server") { ServerScreen(nav) }
+            composable("settings") { SettingsScreen(nav) }
+        }
+    }
+}
+
+/** 选中图标：轻微放大 + 上浮，给出「被点亮」的反馈。 */
+@Composable
+private fun TabIcon(icon: ImageVector, label: String, selected: Boolean) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.12f else 1f,
+        animationSpec = Motion.indicator(),
+        label = "tabScale",
+    )
+    val lift by animateFloatAsState(
+        targetValue = if (selected) -1.5f else 0f,
+        animationSpec = Motion.indicator(),
+        label = "tabLift",
+    )
+    Icon(
+        icon,
+        contentDescription = label,
+        modifier = Modifier
+            .size(22.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                // translationY 需要像素值，在 layer 内用密度换算
+                translationY = lift * density
+            },
+    )
+}
