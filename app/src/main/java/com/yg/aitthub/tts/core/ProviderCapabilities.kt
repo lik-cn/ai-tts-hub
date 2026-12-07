@@ -90,6 +90,8 @@ data class Voice(
     val gender: String? = null,
     /** 该音色额外支持的标签，如 ["情绪", "方言"] */
     val tags: List<String> = emptyList(),
+    /** 是否为音效（而非人声）。音效进音效库，不显示在音色列表 */
+    val isEffect: Boolean = false,
 )
 
 /** 合成产物。统一为字节 + MIME，避免下游各自处理 URL / base64 / 裸流三种形态。 */

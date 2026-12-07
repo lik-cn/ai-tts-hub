@@ -172,6 +172,55 @@ class ConfigRepository(context: Context) {
 
     fun bgmSnapshot(): com.yg.aitthub.data.model.BgmLibrary = _state.value.bgm
 
+    // ---------- 角色池 ----------
+
+    suspend fun saveRolePool(pool: com.yg.aitthub.data.model.RolePool) {
+        val cur = _state.value
+        val exists = cur.rolePools.any { it.id == pool.id }
+        val list = if (exists) cur.rolePools.map { if (it.id == pool.id) pool else it }
+        else cur.rolePools + pool
+        persist(cur.copy(rolePools = list))
+    }
+
+    /** 当前选中的角色池 id（用于对话播讲页） */
+    suspend fun saveSelectedRolePool(id: String) {
+        persist(_state.value.copy(selectedRolePoolId = id))
+    }
+
+    suspend fun deleteRolePool(id: String) {
+        persist(_state.value.copy(rolePools = _state.value.rolePools.filterNot { it.id == id }))
+    }
+
+    // ---------- 音效库 ----------
+
+    suspend fun replaceSoundEffects(list: List<com.yg.aitthub.data.model.SoundEffect>) {
+        persist(_state.value.copy(soundEffects = list))
+    }
+
+    suspend fun addSoundEffect(effect: com.yg.aitthub.data.model.SoundEffect) {
+        val cur = _state.value
+        if (cur.soundEffects.any { it.configId == effect.configId && it.voiceId == effect.voiceId }) return
+        persist(cur.copy(soundEffects = cur.soundEffects + effect))
+    }
+
+    suspend fun removeSoundEffect(id: String) {
+        persist(_state.value.copy(soundEffects = _state.value.soundEffects.filterNot { it.id == id }))
+    }
+
+    // ---------- 音色使用状态 ----------
+
+    suspend fun markVoiceUsed(id: String) {
+        val cur = _state.value.voiceUsage
+        val recent = (listOf(id) + cur.recent.filter { it != id }).distinct().take(20)
+        persist(_state.value.copy(voiceUsage = cur.copy(recent = recent)))
+    }
+
+    suspend fun toggleFavorite(id: String) {
+        val cur = _state.value.voiceUsage
+        val fav = if (id in cur.favorites) cur.favorites - id else cur.favorites + id
+        persist(_state.value.copy(voiceUsage = cur.copy(favorites = fav)))
+    }
+
     // ---------- 导入导出 ----------
 
     fun exportJson(): String = json.encodeToString(AppState.serializer(), _state.value)

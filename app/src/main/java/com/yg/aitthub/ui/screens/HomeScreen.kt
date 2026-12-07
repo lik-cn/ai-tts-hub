@@ -21,6 +21,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Tune
@@ -193,6 +195,20 @@ fun HomeScreen(nav: NavController) {
                             leading = { IconBubble(Icons.Filled.LibraryMusic, GlowCyan) },
                             trailing = { Chevron() },
                             onClick = { nav.navigate("bgm") },
+                        )
+                        GlassRow(
+                            title = "角色池",
+                            subtitle = "${st.rolePools.size} 个分组",
+                            leading = { IconBubble(Icons.Filled.Person, GlowViolet) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("rolepools") },
+                        )
+                        GlassRow(
+                            title = "音效库",
+                            subtitle = "${st.soundEffects.size} 个音效",
+                            leading = { IconBubble(Icons.Filled.MusicNote, GlowCyan) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("sounds") },
                         )
                         GlassRow(
                             title = "本地服务",

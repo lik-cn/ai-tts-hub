@@ -110,6 +110,8 @@ class MainViewModel(private val app: App) : ViewModel() {
             _voicesLoading.value = true
             try {
                 val list = engine.refreshVoices(config)
+                // 拉完音色后自动激活该配置，确保音色页显示的就是刚拉取的结果
+                repo.setActive(config.id, list.firstOrNull()?.voiceId)
                 toast("已获取 ${list.size} 个音色")
             } catch (e: TtsError) {
                 toast("获取失败：${e.message}", true)
@@ -149,6 +151,8 @@ class MainViewModel(private val app: App) : ViewModel() {
     fun selectVoice(configId: String, voiceId: String) {
         viewModelScope.launch {
             repo.setActive(configId, voiceId)
+            repo.markVoiceUsed("${configId}_${repo.stateSnapshot().configs
+                .firstOrNull { it.id == configId }?.model ?: ""}_${voiceId}")
             toast("已设为当前音色")
         }
     }
@@ -203,6 +207,16 @@ class MainViewModel(private val app: App) : ViewModel() {
         previewJob?.cancel()
         _previewBusy.value = false
         toast("已取消")
+    }
+
+    // ---------- 音色使用状态 ----------
+
+    fun toggleFavorite(id: String) {
+        viewModelScope.launch { repo.toggleFavorite(id) }
+    }
+
+    fun markVoiceUsed(id: String) {
+        viewModelScope.launch { repo.markVoiceUsed(id) }
     }
 
     // ---------- 其他 ----------

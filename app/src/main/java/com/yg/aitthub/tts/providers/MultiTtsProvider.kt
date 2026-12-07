@@ -85,6 +85,7 @@ class MultiTtsProvider : TtsProvider {
                     else -> null
                 }
                 val locale = item["locale"]?.jsonPrimitive?.contentOrNull
+                val isEffect = isEffectVoice(engineName, name, desc)
                 result += Voice(
                     id = vid,
                     name = name,
@@ -92,6 +93,7 @@ class MultiTtsProvider : TtsProvider {
                     language = locale,
                     gender = gender,
                     tags = listOf(engineName),
+                    isEffect = isEffect,
                 )
             }
         }
@@ -132,6 +134,20 @@ class MultiTtsProvider : TtsProvider {
         onProgress?.invoke(1f)
         TtsAudio(resp.bytes, mime)
     }
+
+    /** 判定是否为音效：目录名/名称/描述含音效特征 */
+    private fun isEffectVoice(catalog: String, name: String, desc: String?): Boolean {
+        val hay = "$catalog $name ${desc.orEmpty()}".lowercase()
+        if (listOf("audio", "sound", "fx", "effect", "sfx").any { catalog.lowercase().contains(it) }) {
+            return true
+        }
+        // 名称/描述里明确的音效词（谨慎，避免误伤「音乐」人声）
+        return listOf("打雷", "闪电", "雨声", "风声", "环境音", "音效", "打斗", "爆炸", "脚步", "枪声")
+            .any { hay.contains(it) }
+    }
+
+    /** 从目录名提取音效分类 */
+    fun effectCategory(vid: String, catalog: String): String = catalog
 
     override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult {
         val start = System.currentTimeMillis()

@@ -60,6 +60,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.yg.aitthub.ui.screens.ApiEditScreen
+import com.yg.aitthub.ui.screens.BgmScreen
+import com.yg.aitthub.ui.screens.RolePoolScreen
+import com.yg.aitthub.ui.screens.SoundLibraryScreen
 import com.yg.aitthub.ui.screens.ApiListScreen
 import com.yg.aitthub.ui.screens.HomeScreen
 import com.yg.aitthub.ui.screens.ParamsScreen
@@ -67,7 +70,6 @@ import com.yg.aitthub.ui.screens.PreviewScreen
 import com.yg.aitthub.ui.screens.ServerScreen
 import com.yg.aitthub.ui.screens.DialogueScreen
 import com.yg.aitthub.ui.screens.LlmSettingsScreen
-import com.yg.aitthub.ui.screens.BgmScreen
 import com.yg.aitthub.ui.screens.SettingsScreen
 import com.yg.aitthub.ui.screens.VoiceScreen
 import com.yg.aitthub.ui.theme.AiTtsHubTheme
@@ -210,6 +212,8 @@ fun AppRoot() {
             composable("dialogue") { DialogueScreen(nav) }
             composable("llm") { LlmSettingsScreen(nav) }
             composable("bgm") { BgmScreen(nav) }
+            composable("rolepools") { RolePoolScreen(nav) }
+            composable("sounds") { SoundLibraryScreen(nav) }
         }
     }
 }

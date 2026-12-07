@@ -97,5 +97,14 @@ data class AppState(
     /** 背景音乐（曲库是其中一个方面） */
     val bgm: com.yg.aitthub.data.model.BgmLibrary =
         com.yg.aitthub.data.model.BgmLibrary(),
+    /** 角色池：按书籍分组保存角色设定 */
+    val rolePools: List<com.yg.aitthub.data.model.RolePool> = emptyList(),
+    /** 音效库 */
+    val soundEffects: List<com.yg.aitthub.data.model.SoundEffect> = emptyList(),
+    /** 当前选中的角色池 id（对话播讲用） */
+    val selectedRolePoolId: String? = null,
+    /** 音色使用状态（最近使用/收藏） */
+    val voiceUsage: com.yg.aitthub.data.model.VoiceUsage =
+        com.yg.aitthub.data.model.VoiceUsage(),
     val version: Int = 1,
 )

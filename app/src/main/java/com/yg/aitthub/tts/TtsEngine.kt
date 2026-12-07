@@ -71,7 +71,25 @@ class TtsEngine(
         val provider = providerOf(config)
         val ctx = contextOf(config)
         val voices = provider.fetchVoices(ctx)
-        val records = voices.map { v ->
+
+        // 音效与人声分离：音效进音效库，不污染音色列表
+        val humanVoices = voices.filter { !it.isEffect }
+        val effects = voices.filter { it.isEffect }
+
+        if (effects.isNotEmpty()) {
+            repo.replaceSoundEffects(effects.map { v ->
+                com.yg.aitthub.data.model.SoundEffect(
+                    id = java.util.UUID.randomUUID().toString(),
+                    configId = config.id,
+                    voiceId = v.id,
+                    name = v.name,
+                    category = v.tags.firstOrNull(),
+                    desc = v.description,
+                )
+            })
+        }
+
+        val records = humanVoices.map { v ->
             VoiceRecord(
                 id = "${config.id}_${config.model}_${v.id}",
                 configId = config.id,

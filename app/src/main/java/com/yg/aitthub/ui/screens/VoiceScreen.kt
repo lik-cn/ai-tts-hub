@@ -23,6 +23,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -37,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +72,7 @@ fun VoiceScreen(nav: NavController) {
     var query by remember { mutableStateOf("") }
     var langFilter by remember { mutableStateOf<String?>(null) }
     var showManual by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize()) {
         GlowBackground()
@@ -88,12 +92,31 @@ fun VoiceScreen(nav: NavController) {
 
         val voices = st.voices.filter { it.configId == config.id }
         val langs = voices.mapNotNull { it.language }.distinct().sorted()
-        val filtered = voices.filter { v ->
-            (query.isBlank() || v.name.contains(query, true) ||
-                    v.voiceId.contains(query, true) ||
-                    (v.description?.contains(query, true) == true)) &&
-                    (langFilter == null || v.language == langFilter)
+
+        // 搜索时匹配全量；未搜索时只显示「收藏 + 最近使用 + 前 30 个」
+        val searched = if (query.isBlank()) {
+            voices
+        } else {
+            voices.filter { v ->
+                v.name.contains(query, true) ||
+                        v.voiceId.contains(query, true) ||
+                        (v.description?.contains(query, true) == true) ||
+                        v.tags.any { it.contains(query, true) }
+            }
         }
+        val byLang = if (langFilter == null) searched
+        else searched.filter { it.language == langFilter }
+
+        val usage = st.voiceUsage
+        val display = if (query.isBlank() && langFilter == null) {
+            val fav = voices.filter { it.id in usage.favorites }
+            val recent = voices.filter { it.id in usage.recent && it.id !in usage.favorites }
+            val rest = voices.filter { it.id !in usage.favorites && it.id !in usage.recent }.take(30)
+            (fav + recent + rest).distinctBy { it.id }
+        } else {
+            byLang
+        }
+        val filtered = display
 
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -250,6 +273,20 @@ fun VoiceScreen(nav: NavController) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                            }
+                            IconButton(
+                                onClick = { scope.launch { vm.toggleFavorite(v.id) } },
+                            ) {
+                                Icon(
+                                    if (v.id in st.voiceUsage.favorites)
+                                        androidx.compose.material.icons.Icons.Filled.Star
+                                    else androidx.compose.material.icons.Icons.Filled.StarBorder,
+                                    "收藏",
+                                    Modifier.size(18.dp),
+                                    tint = if (v.id in st.voiceUsage.favorites)
+                                        MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                             IconButton(
                                 onClick = {

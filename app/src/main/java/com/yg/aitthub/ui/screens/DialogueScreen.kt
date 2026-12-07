@@ -134,6 +134,27 @@ fun DialogueScreen(nav: NavController) {
     var voiceA by remember { mutableStateOf<VoiceRecord?>(null) }
     var voiceB by remember { mutableStateOf<VoiceRecord?>(null) }
 
+    // 从选中的角色池载入设定
+    fun loadFromPool() {
+        val poolId = st.selectedRolePoolId ?: return
+        val pool = st.rolePools.firstOrNull { it.id == poolId } ?: return
+        fun findVoice(configId: String, voiceId: String) =
+            allVoices.firstOrNull { it.configId == configId && it.voiceId == voiceId }
+        narratorVoice = findVoice(pool.narrator.configId, pool.narrator.voiceId)
+        roles = pool.roles.map { r ->
+            RoleDraft(
+                name = r.name,
+                voice = findVoice(r.configId, r.voiceId),
+            )
+        }
+        multiMode = true
+    }
+
+    // 进入页面时自动载入选中的角色池
+    LaunchedEffect(st.selectedRolePoolId) {
+        if (st.selectedRolePoolId != null) loadFromPool()
+    }
+
     // AI 服务
     var llmKey by remember { mutableStateOf(app.repo.llmKey()) }
 
@@ -226,6 +247,15 @@ fun DialogueScreen(nav: NavController) {
             item {
                 GlassPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // 从角色池载入
+                        if (st.rolePools.isNotEmpty()) {
+                            GhostPill(
+                                text = "管理角色池（${st.rolePools.size} 个分组）",
+                                onClick = { nav.navigate("rolepools") },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
                         // 模式切换
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(

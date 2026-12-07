@@ -234,6 +234,7 @@ fun ApiListScreen(nav: NavController) {
                 showPicker = false
                 val cfg = vm.newConfigTemplate(pid)
                 vm.saveConfig(cfg, null)
+                vm.activateConfig(cfg.id)   // 新增后立即激活，拉完音色就能在音色页看到
                 nav.navigate("api/edit?configId=${cfg.id}")
             },
         )
