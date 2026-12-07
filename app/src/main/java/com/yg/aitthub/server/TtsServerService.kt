@@ -10,36 +10,34 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import com.yg.aitthub.App
-import com.yg.aitthub.R
 import com.yg.aitthub.ui.MainActivity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 /**
- * 本地 HTTP 服务的前台载体（需求 4：后台稳定运行）。
+ * 本地 HTTP 服务的前台载体。
  *
- * dataSync 类型 + 常驻通知，避免被系统回收。
- * 端口固定取自 ServerConfig，重复 start 会先停旧实例。
+ * 生命周期要点（这些都是踩过的坑）：
+ * 1. startForegroundService 之后必须在 5 秒内 startForeground，否则系统抛异常
+ * 2. 重启服务时不能调用带 stopSelf() 的清理函数，否则服务自杀
+ * 3. 停止服务要用 startForegroundService + 带 ACTION 的 Intent，
+ *    不能用 startService（Android 8+ 后台启动会抛 IllegalStateException）
  */
 class TtsServerService : Service() {
 
     private var server: TtsHttpServer? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        // 立即进入前台，避免 startForegroundService 的 5 秒超时
+        startFg(failed = false)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopServer()
+                shutdown()
                 return START_NOT_STICKY
             }
             else -> startServer()
@@ -49,42 +47,63 @@ class TtsServerService : Service() {
 
     private fun startServer() {
         val app = application as App
-        val serverCfg = app.repo.stateSnapshot().server
-        app.engine.setConcurrency(serverCfg.maxConcurrent)
-        val port = serverCfg.port
-        stopServer()
-        val srv = TtsHttpServer(app.repo, app.engine, port)
+        val cfg = app.repo.stateSnapshot().server
+        app.engine.setConcurrency(cfg.maxConcurrent)
+
+        // 先停掉旧的监听器，但绝不调用 stopSelf
+        server?.stop()
+        server = null
+
+        val srv = TtsHttpServer(app.repo, app.engine, cfg.port)
         try {
             srv.start(SOCKET_READ_TIMEOUT, true)
             server = srv
-            startFg()
+            refreshNotification(ok = true, port = cfg.port)
         } catch (e: Exception) {
-            // 启动失败也要进前台（Android 8+ 要求 startForegroundService 后必须 startForeground），
-            // 但显示失败状态
-            startFg(failed = true)
+            server = null
+            refreshNotification(ok = false, port = cfg.port)
+            // 启动失败：保持前台一会儿让用户看到通知，然后退出
             stopSelf()
         }
     }
 
-    /** API33+ 需带服务类型的 startForeground，低版本走两参重载 */
-    private fun startFg(failed: Boolean = false) {
+    /** 彻底关闭：停监听 + 退前台 + 结束自己 */
+    private fun shutdown() {
+        server?.stop()
+        server = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        stopSelf()
+    }
+
+    /** 进入前台并显示状态。API 33+ 必须带服务类型。 */
+    private fun startFg(failed: Boolean) {
         val port = (application as App).repo.stateSnapshot().server.port
         val notif = buildNotification(port, !failed)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            androidx.core.app.ServiceCompat.startForeground(
-                this, NOTIF_ID, notif,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
-        } else {
-            startForeground(NOTIF_ID, notif)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                androidx.core.app.ServiceCompat.startForeground(
+                    this, NOTIF_ID, notif,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        } catch (e: Exception) {
+            // 极端情况下前台失败，不要让服务崩溃
         }
     }
 
-    private fun stopServer() {
-        server?.stop()
-        server = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+    /** 只更新通知内容，不影响前台状态 */
+    private fun refreshNotification(ok: Boolean, port: Int) {
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(NOTIF_ID, buildNotification(port, ok))
+        }
     }
 
     private fun createChannel() {
@@ -106,7 +125,13 @@ class TtsServerService : Service() {
         )
         val title = if (ok) "TTS 服务运行中" else "TTS 服务启动失败"
         val body = if (ok) "http://127.0.0.1:$port/tts" else "端口 $port 可能被占用"
-        return Notification.Builder(this, CHANNEL_ID)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder
             .setContentTitle(title)
             .setContentText(body)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -116,7 +141,6 @@ class TtsServerService : Service() {
     }
 
     override fun onDestroy() {
-        scope.cancel()
         server?.stop()
         server = null
         super.onDestroy()
@@ -128,6 +152,7 @@ class TtsServerService : Service() {
         private const val SOCKET_READ_TIMEOUT = 300_000
         const val ACTION_STOP = "com.yg.aitthub.STOP_SERVER"
 
+        /** 启动：一律用 startForegroundService（Android 8+ 强制） */
         fun start(ctx: Context) {
             val i = Intent(ctx, TtsServerService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -137,9 +162,17 @@ class TtsServerService : Service() {
             }
         }
 
+        /**
+         * 停止：也必须用 startForegroundService 发送 ACTION_STOP。
+         * 用 startService 在后台会抛 IllegalStateException。
+         */
         fun stop(ctx: Context) {
             val i = Intent(ctx, TtsServerService::class.java).setAction(ACTION_STOP)
-            ctx.startService(i)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ctx.startForegroundService(i)
+            } else {
+                ctx.startService(i)
+            }
         }
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Icon
@@ -57,6 +58,8 @@ import com.yg.aitthub.ui.screens.HomeScreen
 import com.yg.aitthub.ui.screens.ParamsScreen
 import com.yg.aitthub.ui.screens.PreviewScreen
 import com.yg.aitthub.ui.screens.ServerScreen
+import com.yg.aitthub.ui.screens.DialogueScreen
+import com.yg.aitthub.ui.screens.LlmSettingsScreen
 import com.yg.aitthub.ui.screens.SettingsScreen
 import com.yg.aitthub.ui.screens.VoiceScreen
 import com.yg.aitthub.ui.theme.AiTtsHubTheme
@@ -181,6 +184,8 @@ fun AppRoot() {
             composable("preview") { PreviewScreen(nav) }
             composable("server") { ServerScreen(nav) }
             composable("settings") { SettingsScreen(nav) }
+            composable("dialogue") { DialogueScreen(nav) }
+            composable("llm") { LlmSettingsScreen(nav) }
         }
     }
 }

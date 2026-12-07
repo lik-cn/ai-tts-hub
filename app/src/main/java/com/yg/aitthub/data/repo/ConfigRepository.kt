@@ -131,6 +131,15 @@ class ConfigRepository(context: Context) {
         persist(_state.value.copy(server = cfg))
     }
 
+    // ---------- AI 改写服务 ----------
+
+    suspend fun saveLlmConfig(cfg: com.yg.aitthub.data.model.LlmConfig, apiKey: String?) {
+        if (apiKey != null) secrets.putApiKey(LLM_KEY_ID, apiKey)
+        persist(_state.value.copy(llm = cfg))
+    }
+
+    fun llmKey(): String = secrets.getApiKey(LLM_KEY_ID)
+
     // ---------- 导入导出 ----------
 
     fun exportJson(): String = json.encodeToString(AppState.serializer(), _state.value)
@@ -141,4 +150,8 @@ class ConfigRepository(context: Context) {
     }
 
     fun stateSnapshot(): AppState = _state.value
+
+    companion object {
+        private const val LLM_KEY_ID = "__llm__"
+    }
 }

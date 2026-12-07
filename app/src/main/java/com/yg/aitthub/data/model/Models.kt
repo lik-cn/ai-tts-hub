@@ -92,5 +92,7 @@ data class AppState(
     val settings: List<VoiceSettings> = emptyList(),
     val active: ActiveSelection = ActiveSelection(),
     val server: ServerConfig = ServerConfig(),
+    /** AI 改写服务（对话播讲用），可选 */
+    val llm: LlmConfig = LlmConfig(),
     val version: Int = 1,
 )

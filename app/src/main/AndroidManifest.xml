@@ -32,6 +32,21 @@
             </intent-filter>
         </activity>
 
+
+        <!-- 系统 TTS 引擎：让「阅读」等 App 在语音引擎列表里看到本软件 -->
+        <service
+            android:name=".tts.AiTtsEngineService"
+            android:exported="true"
+            android:label="@string/tts_engine_name"
+            android:permission="android.permission.BIND_TTS_SERVICE">
+            <intent-filter>
+                <action android:name="android.intent.action.TTS_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.speech.tts.engine.SUPPORTS_LANGUAGE_DETECTION"
+                android:value="false" />
+        </service>
+
         <service
             android:name=".server.TtsServerService"
             android:exported="false"

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AI TTS Hub</string>
+    <string name="tts_engine_name">AI TTS Hub 语音</string>
 </resources>

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Icon
@@ -181,6 +182,13 @@ fun HomeScreen(nav: NavController) {
         }
         item {
             StaggerIn(7) {
+                EntryCard("对话播讲", "两个音色，把文字讲成对谈", Icons.Filled.RecordVoiceOver) {
+                    nav.navigate("dialogue")
+                }
+            }
+        }
+        item {
+            StaggerIn(8) {
                 EntryCard("设置", "缓存 · 导入导出", Icons.Filled.Tune) {
                     nav.navigate("settings")
                 }

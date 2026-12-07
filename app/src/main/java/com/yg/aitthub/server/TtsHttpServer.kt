@@ -9,6 +9,7 @@ import com.yg.aitthub.tts.core.TtsError
 import com.yg.aitthub.tts.core.TtsParams
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
@@ -41,7 +42,7 @@ class TtsHttpServer(
                 session.uri == "/" || session.uri == "/health" -> health(session)
                 session.uri == "/tts" || session.uri == "/api/tts" -> handleTts(session)
                 session.uri == "/voices" -> voices()
-                else -> json(404, """{"error":"not found"}""")
+                else -> json(404, "{\"error\":\"not found\"}")
             }
         } catch (e: TtsError) {
             // 注意：Legado 会把非音频响应当错误正文展示，这里返回文本便于用户排错
@@ -57,28 +58,30 @@ class TtsHttpServer(
         val voice = st.voices.firstOrNull {
             it.configId == st.active.configId && it.voiceId == st.active.voiceId
         }
-        val body = buildString {
-            append("""{"status":"ok"""")
-            append(""","port":$port""")
-            append(""","config":${cfg?.name?.let { "\"$it\"" } ?: "null"}""")
-            append(""","voice":${voice?.name?.let { "\"$it\"" } ?: "null"}""")
-            append("""}""")
+        val obj = kotlinx.serialization.json.buildJsonObject {
+            put("status", "ok")
+            put("port", port)
+            put("config", cfg?.name ?: "")
+            put("voice", voice?.name ?: "")
         }
-        return json(200, body)
+        return json(200, obj.toString())
     }
 
     private fun voices(): Response {
         val st = repo.stateSnapshot()
-        val body = buildString {
-            append("""{"voices":[""")
-            append(
-                st.voices.joinToString(",") { v ->
-                    """{"id":"${esc(v.voiceId)}","name":"${esc(v.name)}","config":"${esc(v.configId)}"}"""
-                }
-            )
-            append("""]}""")
+        val arr = kotlinx.serialization.json.buildJsonArray {
+            st.voices.forEach { v ->
+                add(kotlinx.serialization.json.buildJsonObject {
+                    put("id", v.voiceId)
+                    put("name", v.name)
+                    put("config", v.configId)
+                })
+            }
         }
-        return json(200, body)
+        val obj = kotlinx.serialization.json.buildJsonObject {
+            put("voices", arr)
+        }
+        return json(200, obj.toString())
     }
 
     private fun handleTts(session: IHTTPSession): Response {
