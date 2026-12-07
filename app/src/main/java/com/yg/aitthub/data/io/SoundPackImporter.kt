@@ -181,9 +181,9 @@ object SoundPackImporter {
     /** 清理名称：去掉 emoji 装饰行、换行，取有意义的一行 */
     private fun cleanName(raw: String): String {
         val lines = raw.lines().map { it.trim() }.filter { it.isNotBlank() }
-        // 优先取不含 emoji 的行（第二行通常是真名）
+        // 优先取含文字（字母/数字/汉字）的行，跳过纯 emoji 装饰行
         val meaningful = lines.firstOrNull { line ->
-            line.none { it.codePointAt(0) > 0xFFFF }
+            line.any { it.isLetterOrDigit() }
         } ?: lines.lastOrNull()
         return meaningful?.take(60) ?: "未命名音效"
     }
