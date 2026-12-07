@@ -140,6 +140,38 @@ class ConfigRepository(context: Context) {
 
     fun llmKey(): String = secrets.getApiKey(LLM_KEY_ID)
 
+    // ---------- 背景音乐（含曲库） ----------
+
+    suspend fun addTracks(tracks: List<com.yg.aitthub.data.model.MusicTrack>) {
+        val cur = _state.value
+        // 按 uri 去重
+        val existing = cur.bgm.tracks.map { it.uri }.toSet()
+        val fresh = tracks.filter { it.uri !in existing }
+        if (fresh.isEmpty()) return
+        persist(cur.copy(bgm = cur.bgm.copy(tracks = cur.bgm.tracks + fresh)))
+    }
+
+    suspend fun removeTrack(id: String) {
+        val cur = _state.value
+        persist(
+            cur.copy(
+                bgm = cur.bgm.copy(
+                    tracks = cur.bgm.tracks.filterNot { it.id == id },
+                )
+            )
+        )
+    }
+
+    suspend fun clearTracks() {
+        persist(_state.value.copy(bgm = _state.value.bgm.copy(tracks = emptyList())))
+    }
+
+    suspend fun saveBgm(cfg: com.yg.aitthub.data.model.BgmConfig) {
+        persist(_state.value.copy(bgm = _state.value.bgm.copy(config = cfg)))
+    }
+
+    fun bgmSnapshot(): com.yg.aitthub.data.model.BgmLibrary = _state.value.bgm
+
     // ---------- 导入导出 ----------
 
     fun exportJson(): String = json.encodeToString(AppState.serializer(), _state.value)

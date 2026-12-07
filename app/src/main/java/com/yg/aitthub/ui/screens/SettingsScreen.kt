@@ -38,8 +38,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.yg.aitthub.ui.components.EditorialCard
-import com.yg.aitthub.ui.components.SectionLabel
+import com.yg.aitthub.ui.components.GlassPanel
+import com.yg.aitthub.ui.components.GlowBackground
+import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.MonoStyle
@@ -74,10 +75,10 @@ fun SettingsScreen(nav: NavController) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item { StaggerIn(0) { SectionLabel("缓存") } }
+            item { StaggerIn(0) { GlassSection("缓存") } }
             item {
                 StaggerIn(1) {
-                    EditorialCard(onClick = {}) {
+                    GlassPanel {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -114,10 +115,10 @@ fun SettingsScreen(nav: NavController) {
                 }
             }
 
-            item { StaggerIn(2) { SectionLabel("数据") } }
+            item { StaggerIn(2) { GlassSection("数据") } }
             item {
                 StaggerIn(3) {
-                    EditorialCard(onClick = {}) {
+                    GlassPanel {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 "不含 API Key，导入后需重新填写",
@@ -139,10 +140,10 @@ fun SettingsScreen(nav: NavController) {
                 }
             }
 
-            item { StaggerIn(4) { SectionLabel("关于") } }
+            item { StaggerIn(4) { GlassSection("关于") } }
             item {
                 StaggerIn(5) {
-                    EditorialCard(onClick = {}) {
+                    GlassPanel {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 "AI TTS Hub 0.1.0",

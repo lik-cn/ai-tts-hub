@@ -94,5 +94,8 @@ data class AppState(
     val server: ServerConfig = ServerConfig(),
     /** AI 改写服务（对话播讲用），可选 */
     val llm: LlmConfig = LlmConfig(),
+    /** 背景音乐（曲库是其中一个方面） */
+    val bgm: com.yg.aitthub.data.model.BgmLibrary =
+        com.yg.aitthub.data.model.BgmLibrary(),
     val version: Int = 1,
 )

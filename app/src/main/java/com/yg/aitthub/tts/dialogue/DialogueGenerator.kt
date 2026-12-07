@@ -6,6 +6,7 @@ import com.yg.aitthub.data.model.DialogueProject
 import com.yg.aitthub.data.model.LlmConfig
 import com.yg.aitthub.data.repo.ConfigRepository
 import com.yg.aitthub.tts.TtsEngine
+import com.yg.aitthub.tts.core.Emotion
 import com.yg.aitthub.tts.core.TtsError
 import com.yg.aitthub.tts.llm.LlmClient
 import kotlinx.coroutines.CancellationException
@@ -144,7 +145,34 @@ class DialogueGenerator(
                 val isA = line.speaker == "A"
                 val cfg = if (isA) configA else configB
                 val voice = if (isA) voiceA else voiceB
-                val params = if (isA) paramsA else paramsB
+                val baseParams = if (isA) paramsA else paramsB
+
+                // AI 选的情绪按厂商能力降级：
+                // 支持 emotion → 直接传；支持 instructions → 翻译成自然语言；都不支持 → 忽略
+                val caps = engine.providerOf(cfg).capabilities
+                val aiEmotion = if (project.autoEmotion) Emotion.fromKey(line.emotionKey) else null
+                val params = when {
+                    aiEmotion == null -> baseParams
+                    caps.emotions != null && aiEmotion in caps.emotions -> {
+                        // 厂商原生支持这个情绪
+                        baseParams.copy(emotion = aiEmotion)
+                    }
+                    caps.emotions != null -> {
+                        // 厂商支持情绪，但不支持这一种：退到最接近的或默认
+                        val fallback = nearestEmotion(aiEmotion, caps.emotions)
+                        baseParams.copy(emotion = fallback ?: baseParams.emotion)
+                    }
+                    caps.instructions -> {
+                        // 无 emotion 参数，但有自然语言指令
+                        val desc = emotionDescription(aiEmotion)
+                        val merged = listOfNotNull(
+                            baseParams.instructions?.takeIf { it.isNotBlank() },
+                            desc,
+                        ).joinToString("，")
+                        baseParams.copy(instructions = merged)
+                    }
+                    else -> baseParams  // 完全不支持，忽略
+                }
 
                 val audio = try {
                     engine.synthesize(cfg, voice, params, line.text, useCache = true)
@@ -232,6 +260,47 @@ class DialogueGenerator(
         }
     }
 
+
+    /**
+     * 情绪近似映射：AI 选了某情绪但厂商不支持时，找语义最近的。
+     * 映射表基于情绪效价（正面/负面/中性）与唤醒度（高/低）。
+     */
+    private fun nearestEmotion(target: Emotion, supported: List<Emotion>): Emotion? {
+        if (supported.isEmpty()) return null
+        if (target in supported) return target
+
+        val affinity: Map<Emotion, List<Emotion>> = mapOf(
+            Emotion.HAPPY to listOf(Emotion.EXCITED, Emotion.GENTLE, Emotion.NEUTRAL),
+            Emotion.EXCITED to listOf(Emotion.HAPPY, Emotion.SURPRISE, Emotion.NEUTRAL),
+            Emotion.SAD to listOf(Emotion.GENTLE, Emotion.NEUTRAL, Emotion.SERIOUS),
+            Emotion.ANGRY to listOf(Emotion.SERIOUS, Emotion.FEAR, Emotion.NEUTRAL),
+            Emotion.FEAR to listOf(Emotion.SURPRISE, Emotion.SERIOUS, Emotion.NEUTRAL),
+            Emotion.SURPRISE to listOf(Emotion.EXCITED, Emotion.FEAR, Emotion.NEUTRAL),
+            Emotion.GENTLE to listOf(Emotion.NEUTRAL, Emotion.SAD, Emotion.HAPPY),
+            Emotion.SERIOUS to listOf(Emotion.NEUTRAL, Emotion.ANGRY, Emotion.SAD),
+            Emotion.WHISPER to listOf(Emotion.GENTLE, Emotion.FEAR, Emotion.NEUTRAL),
+            Emotion.NEUTRAL to listOf(Emotion.GENTLE, Emotion.SERIOUS),
+        )
+
+        val candidates = affinity[target].orEmpty()
+        for (c in candidates) if (c in supported) return c
+        return supported.firstOrNull { it == Emotion.NEUTRAL } ?: supported.first()
+    }
+
+    /** 把情绪翻译成自然语言指令，给只支持 instructions 的厂商用 */
+    private fun emotionDescription(e: Emotion): String = when (e) {
+        Emotion.NEUTRAL -> "用自然平和的语气"
+        Emotion.HAPPY -> "用开心愉悦的语气"
+        Emotion.SAD -> "用悲伤低落的语气"
+        Emotion.ANGRY -> "用愤怒的语气"
+        Emotion.FEAR -> "用紧张不安的语气"
+        Emotion.SURPRISE -> "用惊讶的语气"
+        Emotion.EXCITED -> "用兴奋有力的语气"
+        Emotion.GENTLE -> "用温柔轻柔的语气"
+        Emotion.SERIOUS -> "用严肃庄重的语气"
+        Emotion.WHISPER -> "用接近耳语的轻声"
+    }
+
     companion object {
         private val SYSTEM_PROMPT = """
 你是一位播客编剧。把用户给的文字材料改写成两位主持人 A 和 B 的对话脚本。
@@ -244,12 +313,25 @@ class DialogueGenerator(
 5. 严格基于原文信息，不要编造原文没有的事实、数据、人名
 6. 一段文字大约 6-14 轮对话，不要过长
 7. 不要出现「主持人」「旁白」「（笑）」这类标注
+8. 每句台词前用方括号标注这句话应有的情绪，从下列选一个：
+   自然、开心、悲伤、愤怒、恐惧、惊讶、兴奋、温柔、严肃、耳语
+
+情绪标注规则：
+- 根据这句话的内容和语境判断，不要每句都用「自然」
+- 提问、好奇、疑惑 → 自然或惊讶
+- 讲解、陈述事实 → 自然或严肃
+- 举例、生动描述 → 开心或兴奋
+- 转折、警告、强调 → 严肃
+- 收尾、安慰 → 温柔
+- 紧张、悬念 → 耳语或恐惧
 
 输出示例：
-A: 你有没有想过，为什么天空是蓝色的？
-B: 这个问题的答案其实挺有意思的，跟光的散射有关。
-A: 散射？能具体说说吗？
-B: 简单讲，阳光穿过大气层时，波长较短的蓝光更容易被空气分子打散。
+A: [自然] 你有没有想过，为什么天空是蓝色的？
+B: [开心] 这个问题的答案其实挺有意思的，跟光的散射有关。
+A: [惊讶] 散射？能具体说说吗？
+B: [严肃] 简单讲，阳光穿过大气层时，波长较短的蓝光更容易被空气分子打散。
+A: [温柔] 原来如此，所以傍晚会变红。
+B: [兴奋] 对，那时候光要穿过更厚的大气层，蓝光被散射光了。
 """.trimIndent()
 
         fun newProject(
@@ -258,6 +340,7 @@ B: 简单讲，阳光穿过大气层时，波长较短的蓝光更容易被空�
             configA: String, voiceA: String,
             configB: String, voiceB: String,
             chunkSize: Int = 1800,
+            autoEmotion: Boolean = true,
         ) = DialogueProject(
             id = UUID.randomUUID().toString(),
             title = title,
@@ -267,6 +350,7 @@ B: 简单讲，阳光穿过大气层时，波长较短的蓝光更容易被空�
             voiceBConfigId = configB,
             voiceBVoiceId = voiceB,
             chunkSize = chunkSize,
+            autoEmotion = autoEmotion,
         )
     }
 }

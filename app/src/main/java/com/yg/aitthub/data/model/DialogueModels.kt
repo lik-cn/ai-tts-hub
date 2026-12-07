@@ -33,6 +33,8 @@ data class DialogueProject(
     val voiceBVoiceId: String,
     /** 分片大小（字符数），默认 1800 */
     val chunkSize: Int = 1800,
+    /** 是否让 AI 根据内容自动选择情绪 */
+    val autoEmotion: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -42,6 +44,11 @@ data class DialogueLine(
     /** "A" 或 "B" */
     val speaker: String,
     val text: String,
+    /**
+     * AI 根据内容判断的情绪（Emotion.key）。
+     * null 表示未指定，合成时用音色默认情绪。
+     */
+    val emotionKey: String? = null,
 )
 
 /** 生成进度，用于 UI 展示。 */

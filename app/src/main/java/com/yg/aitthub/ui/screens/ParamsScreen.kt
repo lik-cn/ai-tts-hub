@@ -1,9 +1,11 @@
 package com.yg.aitthub.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,28 +13,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,12 +41,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.data.model.VoiceSettings
 import com.yg.aitthub.tts.ProviderRegistry
-import com.yg.aitthub.ui.EmptyState
-import com.yg.aitthub.ui.components.ParamSlider
-import com.yg.aitthub.ui.components.EditorialCard
-import com.yg.aitthub.ui.components.SectionLabel
+import com.yg.aitthub.ui.components.BlackPill
+import com.yg.aitthub.ui.components.GhostPill
+import com.yg.aitthub.ui.components.GlassField
+import com.yg.aitthub.ui.components.GlassPanel
+import com.yg.aitthub.ui.components.GlassSection
+import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
-import com.yg.aitthub.ui.components.UnsupportedNote
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.MonoStyle
 import kotlin.math.roundToInt
@@ -61,96 +63,108 @@ fun ParamsScreen(nav: NavController) {
         it.configId == config?.id && it.voiceId == st.active.voiceId
     } ?: st.voices.firstOrNull { it.configId == config?.id }
 
-    if (config == null || voice == null) {
-        EmptyState("请先选择 API 与音色", "参数面板依附于具体音色")
-        return
-    }
+    Box(Modifier.fillMaxSize()) {
+        GlowBackground()
 
-    val caps = ProviderRegistry.require(config.providerId).capabilities
-    val saved = st.settings.firstOrNull { it.configId == config.id && it.voiceId == voice.voiceId }
+        if (config == null || voice == null) {
+            Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center) {
+                Text("请先选择 API 与音色", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "参数面板依附于具体音色",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            return@Box
+        }
 
-    var speed by remember(voice.voiceId) { mutableStateOf(saved?.speed ?: 1.0f) }
-    var pitch by remember(voice.voiceId) { mutableStateOf(saved?.pitch ?: 1.0f) }
-    var volume by remember(voice.voiceId) { mutableStateOf(saved?.volume ?: 0.5f) }
-    var emotion by remember(voice.voiceId) { mutableStateOf(saved?.emotionOrNull()) }
-    var intensity by remember(voice.voiceId) { mutableStateOf(saved?.emotionIntensity ?: 0.5f) }
-    var instructions by remember(voice.voiceId) { mutableStateOf(saved?.instructions ?: "") }
-    var extrasText by remember(voice.voiceId) {
-        mutableStateOf((saved?.extras ?: emptyMap()).entries.joinToString("\n") { "${it.key}=${it.value}" })
-    }
+        val caps = ProviderRegistry.require(config.providerId).capabilities
+        val saved = st.settings.firstOrNull { it.configId == config.id && it.voiceId == voice.voiceId }
 
-    fun currentSettings() = VoiceSettings(
-        configId = config.id,
-        voiceId = voice.voiceId,
-        speed = speed,
-        pitch = pitch,
-        volume = volume,
-        emotionKey = emotion?.key,
-        emotionIntensity = if (caps.emotionIntensity) intensity else null,
-        instructions = instructions.takeIf { it.isNotBlank() },
-        extras = extrasText.lines().mapNotNull { line ->
-            val i = line.indexOf('=')
-            if (i > 0) line.substring(0, i).trim() to line.substring(i + 1).trim() else null
-        }.toMap(),
-    )
+        var speed by remember(voice.voiceId) { mutableStateOf(saved?.speed ?: 1.0f) }
+        var pitch by remember(voice.voiceId) { mutableStateOf(saved?.pitch ?: 1.0f) }
+        var volume by remember(voice.voiceId) { mutableStateOf(saved?.volume ?: 0.5f) }
+        var emotion by remember(voice.voiceId) { mutableStateOf(saved?.emotionOrNull()) }
+        var intensity by remember(voice.voiceId) { mutableStateOf(saved?.emotionIntensity ?: 0.5f) }
+        var instructions by remember(voice.voiceId) { mutableStateOf(saved?.instructions ?: "") }
+        var extrasText by remember(voice.voiceId) {
+            mutableStateOf((saved?.extras ?: emptyMap()).entries.joinToString("\n") { "${it.key}=${it.value}" })
+        }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("语音参数", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
-        },
-    ) { pad ->
+        fun buildSettings() = VoiceSettings(
+            configId = config.id,
+            voiceId = voice.voiceId,
+            speed = speed,
+            pitch = pitch,
+            volume = volume,
+            emotionKey = emotion?.key,
+            emotionIntensity = if (caps.emotionIntensity) intensity else null,
+            instructions = instructions.takeIf { it.isNotBlank() },
+            extras = extrasText.lines().mapNotNull { line ->
+                val i = line.indexOf('=')
+                if (i > 0) line.substring(0, i).trim() to line.substring(i + 1).trim() else null
+            }.toMap(),
+        )
+
         LazyColumn(
-            modifier = Modifier.padding(pad).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 顶栏
             item {
                 StaggerIn(0) {
-                    EditorialCard(onClick = {}) {
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    voice.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    voice.voiceId,
-                                    style = MonoStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    ProviderRegistry.require(config.providerId).displayName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            OutlinedButton(onClick = { nav.navigate("voices") }) {
-                                Text("换音色", style = MaterialTheme.typography.labelMedium)
-                            }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { nav.popBackStack() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
                         }
+                        Column(Modifier.weight(1f)) {
+                            Text("语音参数", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                voice.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        GhostPill(text = "换音色", height = 36, onClick = { nav.navigate("voices") })
+                    }
+                }
+            }
+
+            // 当前音色卡
+            item {
+                StaggerIn(1) {
+                    GlassPanel(padding = 18, corner = 22, strong = true) {
+                        Text(
+                            ProviderRegistry.require(config.providerId).displayName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            voice.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            voice.voiceId,
+                            style = MonoStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
 
             // 情绪
-            item { StaggerIn(1) { SectionLabel("情绪") } }
             item {
                 StaggerIn(2) {
-                    if (caps.emotions == null) {
-                        UnsupportedNote("该厂商不支持情绪控制，情绪参数不会被发送到 API。")
-                    } else {
-                        EditorialCard(onClick = {}) {
+                    GlassPanel(padding = 20, corner = 22) {
+                        GlassSection("情绪")
+                        Spacer(Modifier.height(10.dp))
+                        if (caps.emotions == null) {
+                            NotSupported("该厂商不支持情绪控制")
+                        } else {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -163,14 +177,14 @@ fun ParamsScreen(nav: NavController) {
                                             Text(e.label, style = MaterialTheme.typography.labelMedium)
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
                                         ),
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(10.dp))
                             if (caps.emotionIntensity) {
-                                ParamSlider(
+                                GlassSlider(
                                     label = "情绪强度",
                                     value = intensity,
                                     range = 0f..1f,
@@ -178,20 +192,21 @@ fun ParamsScreen(nav: NavController) {
                                     onChange = { intensity = it },
                                 )
                             } else {
-                                UnsupportedNote("该厂商不提供强度参数，按情绪类型整体生效。")
+                                NotSupported("该厂商不提供强度参数")
                             }
                         }
                     }
                 }
             }
 
-            // 语速
-            item { StaggerIn(3) { SectionLabel("语速与音色") } }
+            // 语速与音色
             item {
-                StaggerIn(4) {
-                    EditorialCard(onClick = {}) {
+                StaggerIn(3) {
+                    GlassPanel(padding = 20, corner = 22) {
+                        GlassSection("语速与音色")
+                        Spacer(Modifier.height(10.dp))
                         if (caps.speed) {
-                            ParamSlider(
+                            GlassSlider(
                                 label = "语速",
                                 value = speed,
                                 range = caps.speedRange,
@@ -199,10 +214,10 @@ fun ParamsScreen(nav: NavController) {
                                 onChange = { speed = it },
                             )
                         } else {
-                            UnsupportedNote("该厂商无独立语速参数，可通过「风格指令」描述。")
+                            NotSupported("该厂商无独立语速参数")
                         }
                         if (caps.pitch) {
-                            ParamSlider(
+                            GlassSlider(
                                 label = "音调",
                                 value = pitch,
                                 range = caps.pitchRange,
@@ -210,10 +225,10 @@ fun ParamsScreen(nav: NavController) {
                                 onChange = { pitch = it },
                             )
                         } else {
-                            UnsupportedNote("该厂商不支持音调调节。")
+                            NotSupported("该厂商不支持音调调节")
                         }
                         if (caps.volume) {
-                            ParamSlider(
+                            GlassSlider(
                                 label = "音量",
                                 value = volume,
                                 range = caps.volumeRange,
@@ -221,77 +236,138 @@ fun ParamsScreen(nav: NavController) {
                                 onChange = { volume = it },
                             )
                         } else {
-                            UnsupportedNote("该厂商不支持音量调节。")
+                            NotSupported("该厂商不支持音量调节")
                         }
                     }
                 }
             }
 
             // 风格指令
-            item { StaggerIn(5) { SectionLabel("风格指令") } }
             item {
-                StaggerIn(6) {
-                    if (caps.instructions) {
-                        OutlinedTextField(
-                            value = instructions,
-                            onValueChange = { instructions = it },
-                            placeholder = { Text("例：语速偏快，语气轻松，适合小说旁白") },
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 3,
-                            supportingText = { Text("自然语言控制语气，与情绪选项叠加") },
-                        )
-                    } else {
-                        UnsupportedNote("该厂商不支持自然语言风格指令。")
+                StaggerIn(4) {
+                    GlassPanel(padding = 20, corner = 22) {
+                        GlassSection("风格指令")
+                        Spacer(Modifier.height(10.dp))
+                        if (caps.instructions) {
+                            GlassField(
+                                value = instructions,
+                                onValueChange = { instructions = it },
+                                placeholder = "例：语速偏快，语气轻松，适合小说旁白",
+                                singleLine = false,
+                                minLines = 3,
+                                supporting = "自然语言控制语气，与情绪叠加",
+                            )
+                        } else {
+                            NotSupported("该厂商不支持自然语言风格指令")
+                        }
                     }
                 }
             }
 
             // 厂商特有参数
             if (caps.extraParamHints.isNotEmpty()) {
-                item { StaggerIn(7) { SectionLabel("厂商特有参数") } }
                 item {
-                    StaggerIn(8) {
-                        Column {
+                    StaggerIn(5) {
+                        GlassPanel(padding = 20, corner = 22) {
+                            GlassSection("厂商特有参数")
+                            Spacer(Modifier.height(6.dp))
                             Text(
                                 caps.extraParamHints.joinToString("  ·  "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(Modifier.height(6.dp))
-                            OutlinedTextField(
+                            Spacer(Modifier.height(10.dp))
+                            GlassField(
                                 value = extrasText,
                                 onValueChange = { extrasText = it },
-                                placeholder = { Text("format=mp3\nsample_rate=24000") },
-                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "format=mp3\nsample_rate=24000",
+                                singleLine = false,
                                 minLines = 2,
-                                supportingText = { Text("每行 key=value，仅当前厂商生效") },
+                                mono = true,
+                                supporting = "每行 key=value",
                             )
                         }
                     }
                 }
             }
 
+            // 操作
             item {
-                StaggerIn(9) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(9999.dp),
-                            onClick = { vm.saveSettings(currentSettings()) },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("保存默认") }
-                        OutlinedButton(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(9999.dp),
+                StaggerIn(6) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BlackPill(
+                            text = "保存并试听",
                             onClick = {
-                                vm.saveSettings(currentSettings())
+                                vm.saveSettings(buildSettings())
                                 nav.navigate("preview")
                             },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("保存并试听") }
+                        )
+                        GhostPill(
+                            text = "仅保存",
+                            onClick = { vm.saveSettings(buildSettings()) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
 
             item { Spacer(Modifier.height(20.dp)) }
         }
+    }
+}
+
+/** 玻璃风格滑块：细轨道、小圆点 */
+@Composable
+private fun GlassSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    display: String,
+    onChange: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                display,
+                style = MonoStyle,
+                color = MaterialTheme.colorScheme.secondary,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
+            ),
+        )
+    }
+}
+
+/** 「不支持」提示：浅色底小条 */
+@Composable
+private fun NotSupported(text: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
+                RoundedCornerShape(12.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

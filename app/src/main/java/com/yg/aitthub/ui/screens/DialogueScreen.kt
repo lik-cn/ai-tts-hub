@@ -54,15 +54,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.yg.aitthub.audio.MusicPlayer
 import com.yg.aitthub.audio.PreviewPlayer
 import com.yg.aitthub.data.io.TextImporter
 import com.yg.aitthub.data.model.DialogueLine
 import com.yg.aitthub.data.model.LlmConfig
 import com.yg.aitthub.data.model.VoiceRecord
-import com.yg.aitthub.ui.components.EditorialCard
-import com.yg.aitthub.ui.components.InkButton
-import com.yg.aitthub.ui.components.OutlinePillButton
-import com.yg.aitthub.ui.components.SectionLabel
+import com.yg.aitthub.ui.components.GlassPanel
+import com.yg.aitthub.ui.components.GlowBackground
+import com.yg.aitthub.ui.components.BlackPill
+import com.yg.aitthub.ui.components.GhostPill
+import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.theme.MonoStyle
 import com.yg.aitthub.ui.theme.Motion
 import kotlinx.coroutines.launch
@@ -72,7 +74,7 @@ import kotlinx.coroutines.launch
  *
  * 流程：导入/粘贴文本 → 选两个音色 → 配 AI 服务 → 生成 → 播放/导出
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun DialogueScreen(nav: NavController) {
     val ctx = LocalContext.current
@@ -86,10 +88,17 @@ fun DialogueScreen(nav: NavController) {
     val result by gen.result.collectAsStateWithLifecycle()
 
     val player = remember { PreviewPlayer(ctx.cacheDir) }
+    // 背景音乐播放器：与主音频并存，由音量差区分层次
+    val bgm = remember { MusicPlayer(ctx) }
     var playing by remember { mutableStateOf(false) }
     var hasAudio by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) { onDispose { player.stop() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            player.stop()
+            bgm.release()
+        }
+    }
 
     val scope = rememberCoroutineScope()
 
@@ -104,6 +113,9 @@ fun DialogueScreen(nav: NavController) {
 
     // AI 服务
     var llmKey by remember { mutableStateOf(app.repo.llmKey()) }
+
+    // 让 AI 根据内容自动选情绪
+    var autoEmotion by remember { mutableStateOf(true) }
 
     // 文件选择
     val picker = rememberLauncherForActivityResult(
@@ -155,12 +167,12 @@ fun DialogueScreen(nav: NavController) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // ---- 文本输入 ----
-            item { SectionLabel("1 · 内容") }
+            item { GlassSection("1 · 内容") }
             item {
-                EditorialCard {
+                GlassPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinePillButton(
+                            GhostPill(
                                 text = "导入文件",
                                 onClick = {
                                     picker.launch(arrayOf("text/plain", "text/markdown", "text/html", "application/epub+zip"))
@@ -187,9 +199,9 @@ fun DialogueScreen(nav: NavController) {
             }
 
             // ---- 音色 ----
-            item { SectionLabel("2 · 两个音色") }
+            item { GlassSection("2 · 两个音色") }
             item {
-                EditorialCard {
+                GlassPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         VoicePickerRow(
                             label = "主持人 A",
@@ -217,9 +229,9 @@ fun DialogueScreen(nav: NavController) {
             }
 
             // ---- AI 服务 ----
-            item { SectionLabel("3 · AI 改写服务") }
+            item { GlassSection("3 · AI 改写服务") }
             item {
-                EditorialCard {
+                GlassPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "${st.llm.baseUrl}  ·  ${st.llm.model}",
@@ -236,7 +248,7 @@ fun DialogueScreen(nav: NavController) {
                             textStyle = MonoStyle,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinePillButton(
+                            GhostPill(
                                 text = "保存 Key",
                                 onClick = {
                                     scope.launch {
@@ -245,7 +257,7 @@ fun DialogueScreen(nav: NavController) {
                                 },
                                 modifier = Modifier.weight(1f),
                             )
-                            OutlinePillButton(
+                            GhostPill(
                                 text = "服务设置",
                                 onClick = { nav.navigate("llm") },
                                 modifier = Modifier.weight(1f),
@@ -256,17 +268,48 @@ fun DialogueScreen(nav: NavController) {
             }
 
             // ---- 生成 ----
-            item { SectionLabel("4 · 生成") }
+            item { GlassSection("4 · 生成") }
+            item {
+                GlassPanel(padding = 18, corner = 22) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "AI 自动选情绪",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "每句台词按内容判断情绪，如提问用自然、讲解用严肃",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = autoEmotion,
+                            onCheckedChange = { autoEmotion = it },
+                        )
+                    }
+                    if (autoEmotion) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "厂商不支持原生情绪参数时，会自动转成风格指令；都不支持则忽略。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InkButton(
+                    BlackPill(
                         text = if (running) "生成中…" else "开始生成对话",
                         enabled = !running && sourceText.length > 50 &&
                                 voiceA != null && voiceB != null && llmKey.isNotBlank(),
                         loading = running,
                         onClick = {
-                            val a = voiceA ?: return@InkButton
-                            val b = voiceB ?: return@InkButton
+                            val a = voiceA ?: return@BlackPill
+                            val b = voiceB ?: return@BlackPill
                             scope.launch {
                                 runCatching {
                                     app.repo.saveLlmConfig(st.llm, llmKey)
@@ -276,6 +319,7 @@ fun DialogueScreen(nav: NavController) {
                                             sourceText = sourceText,
                                             configA = a.configId, voiceA = a.voiceId,
                                             configB = b.configId, voiceB = b.voiceId,
+                                            autoEmotion = autoEmotion,
                                         ),
                                         sourceText = sourceText,
                                         llmConfig = st.llm,
@@ -303,31 +347,46 @@ fun DialogueScreen(nav: NavController) {
 
             // ---- 播放 ----
             if (hasAudio || result != null) {
-                item { SectionLabel("5 · 播放") }
+                item { GlassSection("5 · 播放") }
                 item {
-                    EditorialCard {
+                    GlassPanel {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            InkButton(
+                            BlackPill(
                                 text = if (playing) "暂停" else "播放",
                                 onClick = {
-                                    val audio = result ?: return@InkButton
+                                    val audio = result ?: return@BlackPill
                                     if (playing) {
                                         player.pause(); playing = false
                                     } else {
                                         runCatching {
                                             player.play(
                                                 com.yg.aitthub.tts.core.TtsAudio(audio, "audio/wav")
-                                            ) { playing = false }
+                                            ) {
+                                                playing = false
+                                                bgm.fadeOutAndStop()
+                                            }
                                             playing = true
+                                            // 启动背景音乐（仅在开启且池非空时）
+                                            val m = app.repo.bgmSnapshot()
+                                            if (m.config.enabled && m.tracks.isNotEmpty()) {
+                                                bgm.startAsBgm(
+                                                    tracks = m.tracks,
+                                                    mode = m.config.mode,
+                                                    volume = m.config.bgmVolume,
+                                                )
+                                            }
                                         }
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = { player.stop(); playing = false }) {
+                            IconButton(onClick = {
+                                player.stop(); playing = false
+                                bgm.fadeOutAndStop()
+                            }) {
                                 Icon(Icons.Filled.Stop, "停止")
                             }
                         }
@@ -337,7 +396,7 @@ fun DialogueScreen(nav: NavController) {
 
             // ---- 脚本预览 ----
             if (script.isNotEmpty()) {
-                item { SectionLabel("脚本预览 · ${script.size} 句") }
+                item { GlassSection("脚本预览 · ${script.size} 句") }
                 itemsIndexed(script) { i, line ->
                     DialogueLineRow(line, i)
                 }
@@ -424,10 +483,30 @@ private fun DialogueLineRow(line: DialogueLine, index: Int) {
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            line.text,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            // 情绪标签：AI 判断的结果，一眼能看到
+            val emo = com.yg.aitthub.tts.core.Emotion.fromKey(line.emotionKey)
+            if (emo != null) {
+                Box(
+                    Modifier
+                        .background(
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+                            RoundedCornerShape(6.dp),
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        emo.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            Text(
+                line.text,
+                    style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 }

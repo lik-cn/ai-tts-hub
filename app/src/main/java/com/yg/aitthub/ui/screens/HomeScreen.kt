@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Tune
@@ -36,23 +38,26 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.tts.ProviderRegistry
-import com.yg.aitthub.ui.components.EditorialCard
-import com.yg.aitthub.ui.components.Hairline
-import com.yg.aitthub.ui.components.InfoRow
-import com.yg.aitthub.ui.components.OrbCard
-import com.yg.aitthub.ui.components.SectionLabel
-import com.yg.aitthub.ui.components.SoundWave
+import com.yg.aitthub.ui.components.BrandMark
+import com.yg.aitthub.ui.components.GlassPanel
+import com.yg.aitthub.ui.components.GlassRow
+import com.yg.aitthub.ui.components.GlassSection
+import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.components.StatusDot
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.DisplayStyle
-import com.yg.aitthub.ui.theme.GradientLavender
-import com.yg.aitthub.ui.theme.GradientMint
-import com.yg.aitthub.ui.theme.GradientPeach
-import com.yg.aitthub.ui.theme.GradientRose
-import com.yg.aitthub.ui.theme.GradientSky
+import com.yg.aitthub.ui.theme.GlowCyan
+import com.yg.aitthub.ui.theme.GlowBlue
+import com.yg.aitthub.ui.theme.GlowViolet
 import com.yg.aitthub.ui.theme.MonoStyle
 
+/**
+ * 首页。
+ *
+ * 布局参照图：顶部品牌标记 + 大标题，下面是浮起的玻璃面板，
+ * 面板里分组放功能入口。背景是暖米色 + 柔光。
+ */
 @Composable
 fun HomeScreen(nav: NavController) {
     val vm = rememberMainViewModel()
@@ -63,250 +68,223 @@ fun HomeScreen(nav: NavController) {
     val voice = st.voices.firstOrNull {
         it.configId == config?.id && it.voiceId == st.active.voiceId
     } ?: st.voices.firstOrNull { it.configId == config?.id }
-
     val ready = config != null && voice != null
-    val provider = config?.let { ProviderRegistry.byId(it.providerId) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // ---- 主视觉：色球卡 ----
-        item {
-            StaggerIn(0) {
-                OrbCard(
-                    orbColors = if (ready) {
-                        listOf(GradientMint, GradientSky, GradientLavender)
-                    } else {
-                        listOf(GradientPeach, GradientRose)
-                    },
-                    padding = 24,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxSize()) {
+        // 背景光晕
+        GlowBackground()
+
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // ---- 顶栏 ----
+            item {
+                StaggerIn(0) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BrandMark("AI TTS Hub")
+                        Spacer(Modifier.weight(1f))
                         StatusDot(
-                            color = if (ready) MaterialTheme.colorScheme.primary
+                            color = if (ready) MaterialTheme.colorScheme.secondary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             active = ready,
                         )
-                        Spacer(Modifier.width(8.dp))
+                    }
+                }
+            }
+
+            // ---- 状态面板 ----
+            item {
+                StaggerIn(1) {
+                    GlassPanel(padding = 22, corner = 28) {
                         Text(
                             if (ready) "已就绪" else "待配置",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.weight(1f))
-                        if (ready) {
-                            SoundWave(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                active = true,
-                                barCount = 4,
-                                barWidth = 2.dp,
-                                maxHeight = 16.dp,
-                            )
-                        }
-                    }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            if (ready) "朗读链路已打通" else "开始配置语音",
+                            style = DisplayStyle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (ready) "阅读软件可通过本地服务调用当前音色"
+                            else "添加 API，获取音色，即可试听",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
 
-                    Spacer(Modifier.height(10.dp))
-
-                    // 衬线细体主标题 —— 规范签名
-                    Text(
-                        if (ready) "朗读链路\n已打通" else "开始\n配置语音",
-                        style = DisplayStyle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        if (ready) "阅读软件可通过本地服务调用当前音色"
-                        else "添加 API，获取音色，即可试听",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    if (config != null) {
-                        Spacer(Modifier.height(16.dp))
-                        Hairline(color = MaterialTheme.colorScheme.outline)
-                        Spacer(Modifier.height(12.dp))
-                        InfoRow("API", config.name)
-                        provider?.let { InfoRow("厂商", it.displayName) }
-                        InfoRow("模型", config.model, mono = true)
-                    }
-                    if (voice != null) {
-                        InfoRow("音色", "${voice.name} · ${voice.voiceId}", mono = true)
-                    }
-                }
-            }
-        }
-
-        // ---- 快捷入口 ----
-        item { StaggerIn(1) { SectionLabel("快捷入口") } }
-
-        item {
-            StaggerIn(2) {
-                EntryCard("API 管理", "${st.configs.size} 个配置", Icons.Filled.Cloud) {
-                    nav.navigate("api")
-                }
-            }
-        }
-        item {
-            StaggerIn(3) {
-                EntryCard("模型与音色", "${st.voices.size} 个音色", Icons.Filled.GraphicEq) {
-                    nav.navigate("voices")
-                }
-            }
-        }
-        item {
-            StaggerIn(4) {
-                EntryCard("语音参数", "情绪 · 语速 · 音调 · 音量", Icons.Filled.Tune) {
-                    nav.navigate("params")
-                }
-            }
-        }
-        item {
-            StaggerIn(5) {
-                EntryCard("试听中心", "输入文本，真实调用 API", Icons.Filled.PlayCircle) {
-                    nav.navigate("preview")
-                }
-            }
-        }
-        item {
-            StaggerIn(6) {
-                EntryCard(
-                    "本地服务",
-                    "127.0.0.1:${st.server.port}",
-                    Icons.Filled.WifiTethering,
-                ) { nav.navigate("server") }
-            }
-        }
-        item {
-            StaggerIn(7) {
-                EntryCard("对话播讲", "两个音色，把文字讲成对谈", Icons.Filled.RecordVoiceOver) {
-                    nav.navigate("dialogue")
-                }
-            }
-        }
-        item {
-            StaggerIn(8) {
-                EntryCard("设置", "缓存 · 导入导出", Icons.Filled.Tune) {
-                    nav.navigate("settings")
-                }
-            }
-        }
-
-        // ---- 引导 ----
-        if (config == null) {
-            item {
-                StaggerIn(8) {
-                    EditorialCard(onClick = { nav.navigate("api") }, highlighted = true) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "第一步：添加 API",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    "MiMo / Fish / CosyVoice / OpenAI",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                        if (config != null) {
+                            Spacer(Modifier.height(18.dp))
+                            InfoPill("API", config.name)
+                            ProviderRegistry.byId(config.providerId)?.let {
+                                InfoPill("厂商", it.displayName)
                             }
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                null,
-                                Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            InfoPill("模型", config.model, mono = true)
+                        }
+                        if (voice != null) {
+                            InfoPill("音色", voice.name)
                         }
                     }
                 }
             }
-        } else if (voice == null) {
+
+            // ---- 主要功能 ----
             item {
-                StaggerIn(8) {
-                    EditorialCard(onClick = { nav.navigate("voices") }, highlighted = true) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "第二步：获取音色",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    "自动拉取或手动填写 Voice ID",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                StaggerIn(2) {
+                    GlassPanel(padding = 20, corner = 24) {
+                        GlassSection("功能")
+                        Spacer(Modifier.height(4.dp))
+                        GlassRow(
+                            title = "API 管理",
+                            subtitle = "${st.configs.size} 个配置",
+                            leading = { IconBubble(Icons.Filled.Cloud, GlowViolet) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("api") },
+                        )
+                        GlassRow(
+                            title = "模型与音色",
+                            subtitle = "${st.voices.size} 个音色",
+                            leading = { IconBubble(Icons.Filled.GraphicEq, GlowCyan) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("voices") },
+                        )
+                        GlassRow(
+                            title = "语音参数",
+                            subtitle = "情绪 · 语速 · 音调 · 音量",
+                            leading = { IconBubble(Icons.Filled.Tune, GlowBlue) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("params") },
+                        )
+                        GlassRow(
+                            title = "试听中心",
+                            subtitle = "输入文本，真实调用 API",
+                            leading = { IconBubble(Icons.Filled.PlayCircle, GlowViolet) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("preview") },
+                        )
+                    }
+                }
+            }
+
+            // ---- 进阶 ----
+            item {
+                StaggerIn(3) {
+                    GlassPanel(padding = 20, corner = 24) {
+                        GlassSection("进阶")
+                        Spacer(Modifier.height(4.dp))
+                        GlassRow(
+                            title = "对话播讲",
+                            subtitle = "两个音色，把文字讲成对谈",
+                            leading = { IconBubble(Icons.Filled.RecordVoiceOver, GlowCyan) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("dialogue") },
+                        )
+                        GlassRow(
+                            title = "背景音乐",
+                            subtitle = if (st.bgm.config.enabled) "已开启 · ${st.bgm.tracks.size} 首素材" else "朗读时垫乐 · ${st.bgm.tracks.size} 首素材",
+                            leading = { IconBubble(Icons.Filled.LibraryMusic, GlowCyan) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("bgm") },
+                        )
+                        GlassRow(
+                            title = "本地服务",
+                            subtitle = "127.0.0.1:${st.server.port}",
+                            leading = { IconBubble(Icons.Filled.WifiTethering, GlowBlue) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("server") },
+                        )
+                    }
+                }
+            }
+
+            // ---- 引导 ----
+            if (config == null || voice == null) {
+                item {
+                    StaggerIn(4) {
+                        GlassPanel(
+                            onClick = { nav.navigate(if (config == null) "api" else "voices") },
+                            padding = 20,
+                            corner = 24,
+                            strong = true,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        if (config == null) "第一步：添加 API" else "第二步：获取音色",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        if (config == null) "支持 MiMo / Fish / CosyVoice / OpenAI"
+                                        else "自动拉取或手动填写 Voice ID",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Chevron()
                             }
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                null,
-                                Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                 }
             }
         }
-
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
-/**
- * 入口卡：图标 + 标题 + 副标题 + 右箭头。
- * 图标底色取柔和色球色，但只作为 32px 小圆底，不做大面积渐变。
- */
+/** 图标气泡：柔和色底 + 深色图标 */
 @Composable
-private fun EntryCard(
-    title: String,
-    subtitle: String,
+private fun IconBubble(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
+    tint: Color,
 ) {
-    EditorialCard(onClick = onClick, padding = 16) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .background(iconTint(title), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    icon, null,
-                    Modifier.size(17.dp),
-                    tint = Color(0xFF292524),
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                null,
-                Modifier.size(17.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-            )
-        }
+    Box(
+        Modifier
+            .size(34.dp)
+            .background(tint.copy(alpha = 0.22f), RoundedCornerShape(11.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
-private fun iconTint(key: String): Color {
-    val palettes = listOf(GradientMint, GradientPeach, GradientLavender, GradientSky, GradientRose)
-    val h = key.hashCode().let { if (it < 0) -it else it }
-    return palettes[h % palettes.size]
+@Composable
+private fun Chevron() {
+    Icon(
+        Icons.AutoMirrored.Filled.ArrowForwardIos,
+        null,
+        Modifier.size(11.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+    )
+}
+
+/** 状态信息胶囊：浅底、小字 */
+@Composable
+private fun InfoPill(label: String, value: String, mono: Boolean = false) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(48.dp),
+        )
+        Text(
+            value,
+            style = if (mono) MonoStyle else MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+        )
+    }
 }

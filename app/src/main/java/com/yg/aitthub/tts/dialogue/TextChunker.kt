@@ -1,6 +1,7 @@
 package com.yg.aitthub.tts.dialogue
 
 import com.yg.aitthub.data.model.DialogueLine
+import com.yg.aitthub.tts.core.Emotion
 
 /**
  * 把长文本切成适合 LLM 处理的片段。
@@ -86,6 +87,12 @@ object TextChunker {
      *   [A] xxx
      * 统一归一化。
      */
+    /**
+     * 情绪标记的正则：行首或说话人后允许 [开心] / （悲伤） 这类标注。
+     * 也接受 AI 写成 A[开心]: xxx 或 A: [开心] xxx
+     */
+    private val emotionTagRegex = Regex("""[\[（(]([^\]）)]{1,6})[\]）)]""")
+
     fun parseScript(raw: String): List<DialogueLine> {
         val lines = mutableListOf<DialogueLine>()
 
@@ -135,7 +142,16 @@ object TextChunker {
                     "B", "乙" -> "B"
                     else -> return null
                 }
-                return DialogueLine(speaker, text)
+                // 从整行里提取情绪标记（[开心] 这类），并从正文中移除
+                val emoMatch = emotionTagRegex.find(s)
+                val emotion = emoMatch?.let { Emotion.fromKeyCn(it.groupValues[1].trim()) }
+                val cleanText = if (emoMatch != null) {
+                    s.replace(emoMatch.value, "").trim()
+                        .replace(Regex("""^[ABab甲乙][\s:：]+"""), "")
+                        .trim()
+                } else text
+
+                return DialogueLine(speaker, cleanText.ifBlank { text }, emotion?.key)
             }
         }
         return null

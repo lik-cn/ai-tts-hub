@@ -63,8 +63,9 @@ import com.yg.aitthub.data.model.VoiceSettings
 import com.yg.aitthub.tts.ProviderRegistry
 import com.yg.aitthub.ui.EmptyState
 import com.yg.aitthub.ui.components.ParamSlider
-import com.yg.aitthub.ui.components.EditorialCard
-import com.yg.aitthub.ui.components.SectionLabel
+import com.yg.aitthub.ui.components.GlassPanel
+import com.yg.aitthub.ui.components.GlowBackground
+import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.SoundWave
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.components.UnsupportedNote
@@ -276,10 +277,10 @@ fun PreviewScreen(nav: NavController) {
             }
 
             // 参数
-            item { StaggerIn(2) { SectionLabel("快速调参") } }
+            item { StaggerIn(2) { GlassSection("快速调参") } }
             item {
                 StaggerIn(3) {
-                    EditorialCard(onClick = {}) {
+                    GlassPanel {
                         if (caps.speed) {
                             ParamSlider(
                                 label = "语速",

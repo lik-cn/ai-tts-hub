@@ -57,9 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.server.TtsServerService
-import com.yg.aitthub.ui.components.EditorialCard
+import com.yg.aitthub.ui.components.GlassPanel
+import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StatusDot
-import com.yg.aitthub.ui.components.SectionLabel
+import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.components.UnsupportedNote
 import com.yg.aitthub.ui.rememberMainViewModel
@@ -248,10 +249,10 @@ fun ServerScreen(nav: NavController) {
                 }
             }
 
-            item { StaggerIn(3) { SectionLabel("Legado 朗读规则") } }
+            item { StaggerIn(3) { GlassSection("Legado 朗读规则") } }
             item {
                 StaggerIn(4) {
-                    EditorialCard(onClick = { showRules = !showRules }) {
+                    GlassPanel(onClick = { showRules = !showRules }) {
                         Column {
                             Text(
                                 if (showRules) "收起规则" else "展开导入规则",
@@ -293,7 +294,7 @@ fun ServerScreen(nav: NavController) {
 
             item {
                 StaggerIn(5) {
-                    EditorialCard(onClick = {}) {
+                    GlassPanel {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("工作方式", style = MaterialTheme.typography.titleSmall)
                             Text(

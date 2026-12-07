@@ -49,6 +49,16 @@ enum class Emotion(val key: String, val label: String) {
 
     companion object {
         fun fromKey(k: String?): Emotion? = entries.firstOrNull { it.key == k }
+
+        /** 从中文标签反查，用于解析 AI 输出的 [开心] 这类标记 */
+        fun fromKeyCn(label: String?): Emotion? {
+            if (label.isNullOrBlank()) return null
+            val t = label.trim()
+            return entries.firstOrNull { it.label == t || it.key.equals(t, true) }
+        }
+
+        /** 供提示词使用的可选情绪清单 */
+        fun promptList(): String = entries.joinToString("、") { it.label }
     }
 }
 

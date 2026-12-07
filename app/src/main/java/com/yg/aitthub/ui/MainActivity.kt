@@ -34,6 +34,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -60,6 +66,7 @@ import com.yg.aitthub.ui.screens.PreviewScreen
 import com.yg.aitthub.ui.screens.ServerScreen
 import com.yg.aitthub.ui.screens.DialogueScreen
 import com.yg.aitthub.ui.screens.LlmSettingsScreen
+import com.yg.aitthub.ui.screens.BgmScreen
 import com.yg.aitthub.ui.screens.SettingsScreen
 import com.yg.aitthub.ui.screens.VoiceScreen
 import com.yg.aitthub.ui.theme.AiTtsHubTheme
@@ -116,14 +123,30 @@ fun AppRoot() {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (showBar) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 0.dp,
+                // 悬浮玻璃胶囊底栏，参照图中的悬浮元素
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                 ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9999.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                                RoundedCornerShape(9999.dp),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                     tabs.forEach { tab ->
                         val selected =
                             backStack?.destination?.hierarchy?.any { it.route == tab.route } == true
-                        NavigationBarItem(
+                        TabButton(
+                            tab = tab,
                             selected = selected,
                             onClick = {
                                 nav.navigate(tab.route) {
@@ -132,23 +155,8 @@ fun AppRoot() {
                                     restoreState = true
                                 }
                             },
-                            icon = { TabIcon(tab.icon, tab.label, selected) },
-                            label = {
-                                Text(
-                                    tab.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (selected) FontWeight.SemiBold
-                                    else FontWeight.Normal,
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
                         )
+                    }
                     }
                 }
             }
@@ -186,6 +194,43 @@ fun AppRoot() {
             composable("settings") { SettingsScreen(nav) }
             composable("dialogue") { DialogueScreen(nav) }
             composable("llm") { LlmSettingsScreen(nav) }
+            composable("bgm") { BgmScreen(nav) }
+        }
+    }
+}
+
+/** 底栏单个 Tab：选中时黑色胶囊底 + 白图标 */
+@Composable
+private fun TabButton(
+    tab: Tab,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimary
+    else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(9999.dp))
+            .background(bg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = if (selected) 16.dp else 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(tab.icon, tab.label, Modifier.size(20.dp), tint = fg)
+        if (selected) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                tab.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = fg,
+                fontWeight = FontWeight.Medium,
+            )
         }
     }
 }

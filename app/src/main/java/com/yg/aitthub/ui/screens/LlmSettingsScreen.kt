@@ -34,9 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.yg.aitthub.ui.components.EditorialCard
-import com.yg.aitthub.ui.components.InkButton
-import com.yg.aitthub.ui.components.SectionLabel
+import com.yg.aitthub.ui.components.GlassPanel
+import com.yg.aitthub.ui.components.GlowBackground
+import com.yg.aitthub.ui.components.BlackPill
+import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.theme.MonoStyle
 import kotlinx.coroutines.launch
 
@@ -80,9 +81,9 @@ fun LlmSettingsScreen(nav: NavController) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item { SectionLabel("连接") }
+            item { GlassSection("连接") }
             item {
-                EditorialCard {
+                GlassPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = baseUrl,
@@ -116,9 +117,9 @@ fun LlmSettingsScreen(nav: NavController) {
                 }
             }
 
-            item { SectionLabel("生成参数") }
+            item { GlassSection("生成参数") }
             item {
-                EditorialCard {
+                GlassPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
@@ -147,9 +148,9 @@ fun LlmSettingsScreen(nav: NavController) {
                 }
             }
 
-            item { SectionLabel("预设") }
+            item { GlassSection("预设") }
             item {
-                EditorialCard {
+                GlassPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         PresetRow("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat") {
                             baseUrl = "https://api.deepseek.com/v1"; model = "deepseek-chat"
@@ -174,7 +175,7 @@ fun LlmSettingsScreen(nav: NavController) {
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InkButton(
+                    BlackPill(
                         text = if (testing) "测试中…" else "保存并测试",
                         loading = testing,
                         onClick = {
