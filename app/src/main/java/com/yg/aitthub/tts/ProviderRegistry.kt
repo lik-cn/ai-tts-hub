@@ -4,6 +4,7 @@ import com.yg.aitthub.tts.core.TtsProvider
 import com.yg.aitthub.tts.providers.CosyVoiceProvider
 import com.yg.aitthub.tts.providers.FishAudioProvider
 import com.yg.aitthub.tts.providers.MiMoProvider
+import com.yg.aitthub.tts.providers.MultiTtsProvider
 import com.yg.aitthub.tts.providers.OpenAiCompatProvider
 
 /**
@@ -16,6 +17,7 @@ object ProviderRegistry {
         FishAudioProvider(),
         CosyVoiceProvider(),
         OpenAiCompatProvider(),
+        MultiTtsProvider(),
     )
 
     fun list(): List<TtsProvider> = all

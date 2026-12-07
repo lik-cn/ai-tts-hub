@@ -29,6 +29,8 @@ data class ProviderCapabilities(
     val extraParamHints: List<String> = emptyList(),
     /** 合成结果是否可能以 URL 形式返回（需要二次下载） */
     val returnsUrl: Boolean = false,
+    /** 是否需要 API Key。MultiTTS 转发器等本地引擎不需要 */
+    val needsApiKey: Boolean = true,
 )
 
 /**

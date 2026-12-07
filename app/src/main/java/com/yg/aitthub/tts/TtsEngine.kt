@@ -103,7 +103,9 @@ class TtsEngine(
 
         val provider = providerOf(config)
         val ctx = contextOf(config)
-        if (ctx.apiKey.isBlank()) throw TtsError.Auth("该配置未填写 API Key")
+        if (providerOf(config).capabilities.needsApiKey && ctx.apiKey.isBlank()) {
+            throw TtsError.Auth("该配置未填写 API Key")
+        }
 
         val cacheKey = cache.keyOf(
             config.providerId, config.baseUrl, config.model,

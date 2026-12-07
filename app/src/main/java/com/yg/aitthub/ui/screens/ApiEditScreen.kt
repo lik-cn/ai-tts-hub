@@ -158,7 +158,9 @@ fun ApiEditScreen(nav: NavController, configId: String?) {
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "由 Keystore 加密保存，不写入导出数据",
+                            if (caps?.needsApiKey == false)
+                                "该引擎不需要 API Key（本地转发服务），留空即可"
+                            else "由 Keystore 加密保存，不写入导出数据",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
