@@ -2,6 +2,35 @@ package com.yg.aitthub.data.model
 
 import kotlinx.serialization.Serializable
 
+
+/**
+ * AI 改写服务配置（OpenAI 兼容）。
+ *
+ * 刻意不绑定某一家：WorkBuddy、DeepSeek、通义、Kimi 都能填，
+ * 只要提供 /chat/completions 形态的接口。
+ */
+@Serializable
+data class LlmConfig(
+    val baseUrl: String = "https://api.deepseek.com/v1",
+    val model: String = "deepseek-chat",
+    /** 生成温度，对话脚本建议 0.7-0.9 */
+    val temperature: Float = 0.8f,
+    /** 单次输出上限，长文本分片后每片不需要太大 */
+    val maxTokens: Int = 2048,
+)
+
+/** 生成进度，用于 UI 展示。 */
+data class DialogueProgress(
+    val stage: String,
+    val current: Int = 0,
+    val total: Int = 0,
+    val detail: String = "",
+) {
+    val fraction: Float
+        get() = if (total <= 0) 0f else (current.toFloat() / total).coerceIn(0f, 1f)
+}
+
+
 /**
  * 多人对话里的一个说话人。
  *
