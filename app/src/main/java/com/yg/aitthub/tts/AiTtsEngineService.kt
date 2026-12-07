@@ -76,8 +76,12 @@ class AiTtsEngineService : TextToSpeechService() {
         }
     }
 
-    override fun onGetDefaultVoice(): android.speech.tts.Voice? {
-        return onGetVoices().firstOrNull()
+    override fun onGetDefaultVoiceNameFor(lang: String?, country: String?, variant: String?): String? {
+        val st = app.repo.stateSnapshot()
+        val config = st.configs.firstOrNull { it.id == st.active.configId } ?: return null
+        return st.voices.firstOrNull {
+            it.configId == config.id && it.voiceId == st.active.voiceId
+        }?.voiceId ?: st.voices.firstOrNull { it.configId == config.id }?.voiceId
     }
 
     override fun onLoadVoice(voiceName: String?): Int {
