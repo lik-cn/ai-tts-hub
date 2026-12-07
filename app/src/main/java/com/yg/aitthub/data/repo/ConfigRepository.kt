@@ -33,8 +33,17 @@ class ConfigRepository(context: Context) {
     private fun load(): AppState {
         if (!file.exists()) return AppState()
         return runCatching {
-            json.decodeFromString(AppState.serializer(), file.readText())
-        }.getOrElse { AppState() }
+            val loaded = json.decodeFromString(AppState.serializer(), file.readText())
+            // 旧版本音效条目没有 uri，过滤掉避免显示无效项
+            loaded.copy(soundEffects = loaded.soundEffects.filter { it.uri.isNotBlank() })
+        }.getOrElse { e ->
+            // 不再静默用空状态覆盖：把损坏文件改名保留，从空状态启动但不写回损坏数据
+            android.util.Log.e("ConfigRepository", "状态文件解析失败，保留原文件", e)
+            runCatching {
+                file.renameTo(java.io.File(file.parentFile, "state.corrupt.${System.currentTimeMillis()}"))
+            }
+            AppState()
+        }
     }
 
     private suspend fun persist(newState: AppState) = withContext(Dispatchers.IO) {
@@ -188,7 +197,11 @@ class ConfigRepository(context: Context) {
     }
 
     suspend fun deleteRolePool(id: String) {
-        persist(_state.value.copy(rolePools = _state.value.rolePools.filterNot { it.id == id }))
+        val cur = _state.value
+        persist(cur.copy(
+            rolePools = cur.rolePools.filterNot { it.id == id },
+            selectedRolePoolId = if (cur.selectedRolePoolId == id) null else cur.selectedRolePoolId,
+        ))
     }
 
     // ---------- 音效库 ----------

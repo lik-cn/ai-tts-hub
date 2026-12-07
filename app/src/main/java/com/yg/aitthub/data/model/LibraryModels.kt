@@ -39,7 +39,7 @@ data class PoolRole(
 data class SoundEffect(
     val id: String,
     /** 本地文件 URI（SAF，带持久化读权限） */
-    val uri: String,
+    val uri: String = "",
     /** 显示名，如「打雷声」 */
     val name: String,
     /** 分类，如「天气」「打斗」「环境」 */

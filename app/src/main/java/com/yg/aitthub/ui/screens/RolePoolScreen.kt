@@ -179,9 +179,11 @@ fun RolePoolScreen(nav: NavController) {
                                     text = "用于对话",
                                     height = 36,
                                     onClick = {
-                                        // 将此池应用到对话播讲页：存到 App 的临时选择
-                                        scope.launch { app.repo.saveSelectedRolePool(pool.id) }
-                                        nav.navigate("dialogue")
+                                        scope.launch {
+                                            // 保存完成后再导航，避免对话页读到旧的选中池
+                                            app.repo.saveSelectedRolePool(pool.id)
+                                            nav.navigate("dialogue")
+                                        }
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -302,17 +304,19 @@ private fun PoolEditorDialog(
                         }
                     }
                 }
-                items(roles) { role ->
+                items(roles.withIndex().toList(), key = { it.index }) { indexed ->
+                    val role = indexed.value
+                    val idx = indexed.index
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RoleEditorRow(
                             label = "角色名称",
                             role = role,
                             voices = voices,
                             onChange = { updated ->
-                                roles = roles.map { if (it === role) updated else it }
+                                roles = roles.mapIndexed { i, r -> if (i == idx) updated else r }
                             },
                         )
-                        IconButton(onClick = { roles = roles.filterNot { it === role } }) {
+                        IconButton(onClick = { roles = roles.filterIndexed { i, _ -> i != idx } }) {
                             Icon(
                                 Icons.Filled.Delete, "删除",
                                 Modifier.size(16.dp),
@@ -408,9 +412,14 @@ private fun RoleEditorRow(
                     )
                 }
             }
-            if (voices.size > 60 && search.isBlank()) {
+            val matchesSize = voices.filter { v ->
+                search.isBlank() || v.name.contains(search, true) ||
+                        v.voiceId.contains(search, true) ||
+                        v.tags.any { it.contains(search, true) }
+            }.size
+            if (matchesSize > 60) {
                 Text(
-                    "仅显示前 60 个，输入关键词搜索全部",
+                    "仅显示前 60 个，输入关键词缩小范围",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

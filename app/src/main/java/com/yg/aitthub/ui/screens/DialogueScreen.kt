@@ -95,6 +95,7 @@ fun DialogueScreen(nav: NavController) {
     // 背景音乐播放器：与主音频并存，由音量差区分层次
     val bgm = remember { MusicPlayer(ctx) }
     var playing by remember { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(false) }
     var hasAudio by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
@@ -544,7 +545,10 @@ fun DialogueScreen(nav: NavController) {
                                 onClick = {
                                     val audio = result ?: return@BlackPill
                                     if (playing) {
-                                        player.pause(); playing = false
+                                        player.pause(); playing = false; paused = true
+                                    } else if (paused && !player.isPlaying) {
+                                        // 暂停后继续，从当前位置播
+                                        player.resume(); playing = true; paused = false
                                     } else {
                                         runCatching {
                                             player.play(
@@ -554,6 +558,7 @@ fun DialogueScreen(nav: NavController) {
                                                 bgm.fadeOutAndStop()
                                             }
                                             playing = true
+                                            paused = false
                                             // 启动背景音乐（仅在开启且池非空时）
                                             val m = app.repo.bgmSnapshot()
                                             if (m.config.enabled && m.tracks.isNotEmpty()) {
@@ -569,7 +574,7 @@ fun DialogueScreen(nav: NavController) {
                                 modifier = Modifier.weight(1f),
                             )
                             IconButton(onClick = {
-                                player.stop(); playing = false
+                                player.stop(); playing = false; paused = false
                                 bgm.fadeOutAndStop()
                             }) {
                                 Icon(Icons.Filled.Stop, "停止")
@@ -650,9 +655,14 @@ private fun VoicePickerRow(
                     )
                 }
             }
-            if (voices.size > 60 && search.isBlank()) {
+            val matchesSize = voices.filter { v ->
+                search.isBlank() || v.name.contains(search, true) ||
+                        v.voiceId.contains(search, true) ||
+                        v.tags.any { it.contains(search, true) }
+            }.size
+            if (matchesSize > 60) {
                 Text(
-                    "仅显示前 60 个，输入关键词搜索全部",
+                    "仅显示前 60 个，输入关键词缩小范围",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
@@ -667,12 +677,12 @@ private fun VoicePickerRow(
 
 @Composable
 private fun DialogueLineRow(line: DialogueLine, index: Int) {
-    val isA = line.speaker == "A"
+    val isNarrator = line.speaker == "旁白" || line.speaker == "A"
     Row(
         Modifier
             .fillMaxWidth()
             .background(
-                if (isA) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                if (isNarrator) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                 else Color.Transparent,
                 RoundedCornerShape(10.dp),
             )
@@ -681,7 +691,7 @@ private fun DialogueLineRow(line: DialogueLine, index: Int) {
         Box(
             Modifier
                 .background(
-                    if (isA) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                    if (isNarrator) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
                     RoundedCornerShape(8.dp),
                 )
                 .padding(horizontal = 8.dp, vertical = 4.dp),

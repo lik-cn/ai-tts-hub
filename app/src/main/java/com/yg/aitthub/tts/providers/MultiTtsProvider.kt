@@ -47,11 +47,11 @@ class MultiTtsProvider : TtsProvider {
         emotions = null,
         emotionIntensity = false,
         speed = true,
-        speedRange = 0f..100f,
+        speedRange = 0.5f..2.0f,
         pitch = true,
-        pitchRange = 0f..100f,
+        pitchRange = 0.5f..2.0f,
         volume = true,
-        volumeRange = 0f..100f,
+        volumeRange = 0f..1f,
         instructions = false,
         extraParamHints = listOf("需先在 MultiTTS 中开启转发服务"),
         returnsUrl = false,
@@ -109,10 +109,13 @@ class MultiTtsProvider : TtsProvider {
         if (text.isBlank()) throw TtsError.BadRequest("文本为空")
         if (params.voiceId.isBlank()) throw TtsError.BadRequest("未选择音色（voice）")
 
-        // MultiTTS 语速/音量/音高 0-100；我们的参数归一化为 0-1，映射过去
-        val speed = (params.speed * 50).toInt().coerceIn(0, 100)
+        // 参数已归一化为 speed/pitch 0.5..2.0、volume 0..1
+        // MultiTTS 转发器要求 0..100，1.0 对应 50（正常）
+        fun toMtt(value: Float, min: Float, max: Float) =
+            ((value - min) / (max - min) * 100).toInt().coerceIn(0, 100)
+        val speed = toMtt(params.speed, 0.5f, 2.0f)
         val volume = (params.volume * 100).toInt().coerceIn(0, 100)
-        val pitch = (params.pitch * 50).toInt().coerceIn(0, 100)
+        val pitch = toMtt(params.pitch, 0.5f, 2.0f)
 
         val query = buildString {
             append("text=").append(URLEncoder.encode(text, "UTF-8"))

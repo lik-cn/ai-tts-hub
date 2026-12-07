@@ -76,6 +76,7 @@ fun SoundLibraryScreen(nav: NavController) {
     val scope = rememberCoroutineScope()
 
     // 文件选择：音频文件
+    // 单个音频文件导入
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -93,6 +94,31 @@ fun SoundLibraryScreen(nav: NavController) {
                     )
                 }
                 effects.forEach { app.repo.addSoundEffect(it) }
+            }
+        }
+    }
+
+    // zip 音效包批量导入
+    val packPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val result = com.yg.aitthub.data.io.SoundPackImporter.import(ctx, uri)
+                    result.effects.forEach { app.repo.addSoundEffect(it) }
+                    result
+                }.onSuccess { result ->
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "已导入 ${result.total} 个音效" + if (result.skipped > 0) "，跳过 ${result.skipped}" else "",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }.onFailure { e ->
+                    android.widget.Toast.makeText(
+                        ctx, "导入失败：${e.message}", android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
             }
         }
     }
@@ -117,20 +143,32 @@ fun SoundLibraryScreen(nav: NavController) {
                 (categoryFilter == null || e.category == categoryFilter)
     }
 
+    fun stopPlayback() {
+        runCatching { if (player.isPlaying) player.stop() }
+        runCatching { player.reset() }
+        playingId = null
+    }
+
     fun play(effect: SoundEffect) {
+        if (playingId == effect.id) {
+            stopPlayback()
+            return
+        }
+        stopPlayback()
         runCatching {
-            if (playingId == effect.id) {
-                player.stop()
-                player.reset()
-                playingId = null
-                return
+            val sourceUri = if (effect.uri.startsWith("/")) {
+                android.net.Uri.fromFile(java.io.File(effect.uri))
+            } else {
+                android.net.Uri.parse(effect.uri)
             }
-            player.reset()
-            player.setDataSource(ctx, android.net.Uri.parse(effect.uri))
-            player.prepare()
-            player.start()
-            playingId = effect.id
+            player.setDataSource(ctx, sourceUri)
+            // 先设监听再 start，避免极短音效的竞态
             player.setOnCompletionListener { playingId = null }
+            player.setOnErrorListener { _, _, _ -> stopPlayback(); true }
+            // 异步准备，避免阻塞主线程
+            player.prepareAsync()
+            player.setOnPreparedListener { it.start() }
+            playingId = effect.id
         }
     }
 
@@ -155,6 +193,11 @@ fun SoundLibraryScreen(nav: NavController) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        IconButton(onClick = {
+                            packPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                        }) {
+                            Text("包", style = MaterialTheme.typography.labelSmall)
                         }
                         IconButton(onClick = {
                             picker.launch(com.yg.aitthub.data.io.MusicImporter.MIME_FILTER)
@@ -219,7 +262,7 @@ fun SoundLibraryScreen(nav: NavController) {
                         Text("音效库是空的", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "点击右上角 + 导入本地音频文件（mp3/m4a/flac/wav/ogg）",
+                            "右上角 + 导入单个音频，或点「包」批量导入 MultiTTS 音效 zip",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -272,6 +315,7 @@ fun SoundLibraryScreen(nav: NavController) {
                                 Text("分类", style = MaterialTheme.typography.labelSmall)
                             }
                             IconButton(onClick = {
+                                if (playingId == effect.id) stopPlayback()
                                 scope.launch { app.repo.removeSoundEffect(effect.id) }
                             }) {
                                 Icon(
@@ -304,7 +348,7 @@ fun SoundLibraryScreen(nav: NavController) {
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = {
                     scope.launch {
-                        app.repo.updateSoundEffect(effect.copy(category = categoryInput.trim()))
+                        app.repo.updateSoundEffect(effect.copy(category = categoryInput.trim().takeIf { it.isNotBlank() }))
                         editingCategory = null
                     }
                 }) { Text("保存") }
