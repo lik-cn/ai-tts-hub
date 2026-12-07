@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -197,73 +197,71 @@ fun VoiceScreen(nav: NavController) {
                     }
                 }
             } else {
-                itemsIndexed(filtered, key = { _, v -> v.id }) { i, v ->
-                    StaggerIn(i + 4) {
-                        val selected = st.active.voiceId == v.voiceId && st.active.configId == config.id
-                        GlassPanel(
-                            onClick = { vm.selectVoice(config.id, v.voiceId) },
-                            padding = 14,
-                            corner = 20,
-                            strong = selected,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(40.dp)
-                                        .background(voiceColor(v.name).copy(alpha = 0.24f), CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
+                items(filtered, key = { it.id }) { v ->
+                    val selected = st.active.voiceId == v.voiceId && st.active.configId == config.id
+                    GlassPanel(
+                        onClick = { vm.selectVoice(config.id, v.voiceId) },
+                        padding = 14,
+                        corner = 20,
+                        strong = selected,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .background(voiceColor(v.name).copy(alpha = 0.24f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    v.name.take(1).uppercase(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        v.name.take(1).uppercase(),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        v.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
                                     )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            v.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
+                                    if (selected) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Icon(
+                                            Icons.Filled.Check, null,
+                                            Modifier.size(13.dp),
+                                            tint = MaterialTheme.colorScheme.secondary,
                                         )
-                                        if (selected) {
-                                            Spacer(Modifier.width(6.dp))
-                                            Icon(
-                                                Icons.Filled.Check, null,
-                                                Modifier.size(13.dp),
-                                                tint = MaterialTheme.colorScheme.secondary,
-                                            )
-                                        }
                                     }
+                                }
+                                Text(
+                                    v.voiceId,
+                                    style = MonoStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val sub = listOfNotNull(v.language, v.gender, v.description?.take(20))
+                                    .joinToString(" · ")
+                                if (sub.isNotBlank()) {
                                     Text(
-                                        v.voiceId,
-                                        style = MonoStyle,
+                                        sub,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    val sub = listOfNotNull(v.language, v.gender, v.description?.take(20))
-                                        .joinToString(" · ")
-                                    if (sub.isNotBlank()) {
-                                        Text(
-                                            sub,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
                                 }
-                                IconButton(
-                                    onClick = {
-                                        vm.selectVoice(config.id, v.voiceId)
-                                        nav.navigate("preview")
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Filled.PlayArrow, "试听",
-                                        Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    vm.selectVoice(config.id, v.voiceId)
+                                    nav.navigate("preview")
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.PlayArrow, "试听",
+                                    Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
                             }
                         }
                     }

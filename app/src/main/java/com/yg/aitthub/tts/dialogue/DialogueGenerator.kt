@@ -130,7 +130,7 @@ class DialogueGenerator(
             val paramsA = engine.paramsOf(configA, voiceA, settingsA)
             val paramsB = engine.paramsOf(configB, voiceB, settingsB)
 
-            val audioSegments = mutableListOf<ByteArray>()
+            val audioSegments = mutableListOf<com.yg.aitthub.tts.core.TtsAudio>()
 
             allLines.forEachIndexed { i, line ->
                 currentCoroutineContext().ensureActive()
@@ -174,8 +174,12 @@ class DialogueGenerator(
                     else -> baseParams  // 完全不支持，忽略
                 }
 
+                // 对话播讲必须拿 PCM/WAV：mp3 无法直接拼接（会变成呲呲噪音）。
+                // 按厂商的参数名注入 wav，覆盖用户配置。
+                val wavParams = params.copy(extras = forceWavFormat(cfg.providerId, params.extras))
+
                 val audio = try {
-                    engine.synthesize(cfg, voice, params, line.text, useCache = true)
+                    engine.synthesize(cfg, voice, wavParams, line.text, useCache = true)
                 } catch (e: TtsError) {
                     // 单句失败不中断整篇：跳过并记录
                     _progress.value = _progress.value.copy(
@@ -183,15 +187,16 @@ class DialogueGenerator(
                     )
                     return@forEachIndexed
                 }
-                audioSegments += audio.bytes
+                audioSegments += audio
             }
 
             if (audioSegments.isEmpty()) throw TtsError.Parse("所有句子合成都失败了")
 
             // ---- 阶段 4：拼接 ----
             _progress.value = DialogueProgress("拼接音频", audioSegments.size, audioSegments.size, "合并 ${audioSegments.size} 段")
-            val joined = AudioJoiner.join(audioSegments)
-                ?: throw TtsError.Parse("音频拼接失败（可能厂商返回的不是 WAV/PCM）")
+            val joined = AudioJoiner.joinWithResult(audioSegments).getOrElse { e ->
+                throw TtsError.Parse(e.message ?: "音频拼接失败")
+            }
 
             _result.value = joined
             _progress.value = DialogueProgress(
@@ -260,6 +265,25 @@ class DialogueGenerator(
         }
     }
 
+
+
+    /**
+     * 对话播讲强制用 WAV/PCM。
+     * 不同厂商的格式参数名不同，这里统一映射。
+     */
+    private fun forceWavFormat(
+        providerId: String,
+        extras: Map<String, String>,
+    ): Map<String, String> {
+        val mutable = extras.toMutableMap()
+        when (providerId) {
+            "mimo" -> mutable["audio.format"] = "wav"
+            "fish" -> mutable["format"] = "wav"
+            "cosyvoice" -> mutable["format"] = "wav"
+            "openai" -> mutable["response_format"] = "wav"
+        }
+        return mutable
+    }
 
     /**
      * 情绪近似映射：AI 选了某情绪但厂商不支持时，找语义最近的。

@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -321,61 +321,59 @@ fun BgmScreen(nav: NavController) {
                     }
                 }
             } else {
-                itemsIndexed(library.tracks, key = { _, t -> t.id }) { i, track ->
-                    StaggerIn(i + 4) {
-                        val isCurrent = current?.id == track.id
-                        GlassPanel(
-                            onClick = {
-                                player.playPool(library.tracks, mode, startAt = i, volume = 0.8f)
-                            },
-                            padding = 12,
-                            corner = 18,
-                            strong = isCurrent,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(36.dp)
-                                        .background(
-                                            trackColor(track.title).copy(alpha = 0.22f),
-                                            RoundedCornerShape(11.dp),
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        if (isCurrent && playing) Icons.Filled.Pause
-                                        else Icons.Filled.PlayArrow,
-                                        null,
-                                        Modifier.size(17.dp),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        track.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Text(
-                                        listOfNotNull(
-                                            track.durationText.takeIf { it != "--:--" },
-                                            MusicImporter.formatSize(track.sizeBytes).takeIf { it.isNotBlank() },
-                                        ).joinToString(" · "),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { scope.launch { app.repo.removeTrack(track.id) } },
-                                    modifier = Modifier.size(34.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Delete, "移除",
-                                        Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                items(library.tracks, key = { it.id }) { track ->
+                    val isCurrent = current?.id == track.id
+                    GlassPanel(
+                        onClick = {
+                            player.playPool(library.tracks, mode, startAt = i, volume = 0.8f)
+                        },
+                        padding = 12,
+                        corner = 18,
+                        strong = isCurrent,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .background(
+                                        trackColor(track.title).copy(alpha = 0.22f),
+                                        RoundedCornerShape(11.dp),
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    if (isCurrent && playing) Icons.Filled.Pause
+                                    else Icons.Filled.PlayArrow,
+                                    null,
+                                    Modifier.size(17.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    track.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    listOfNotNull(
+                                        track.durationText.takeIf { it != "--:--" },
+                                        MusicImporter.formatSize(track.sizeBytes).takeIf { it.isNotBlank() },
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = { scope.launch { app.repo.removeTrack(track.id) } },
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Delete, "移除",
+                                    Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }

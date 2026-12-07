@@ -20,21 +20,72 @@ object AudioJoiner {
 
     /**
      * 拼接多段音频。
-     * @param segments 各段的 (bytes, mimeType)
-     * @return 合并后的 WAV 字节，无法处理时返回 null
+     *
+     * 关键修复：必须按 mime 判断格式。
+     * mp3 是压缩数据，直接当 PCM 播放会产生呲呲噪音。
+     * 这里遇到非 WAV/PCM 明确拒绝，而不是硬拼。
+     *
+     * @return 成功返回 WAV 字节，失败时 Result.failure 携带原因
      */
-    fun join(segments: List<ByteArray>, gapMs: Int = SILENCE_MS): ByteArray? {
-        if (segments.isEmpty()) return null
+    fun joinWithResult(
+        segments: List<com.yg.aitthub.tts.core.TtsAudio>,
+        gapMs: Int = SILENCE_MS,
+    ): Result<ByteArray> {
+        if (segments.isEmpty()) return Result.failure(
+            IllegalStateException("没有可拼接的音频")
+        )
 
         val pcmParts = mutableListOf<ByteArray>()
         val rates = mutableListOf<Int>()
 
         for (seg in segments) {
-            val info = extractPcm(seg) ?: continue
+            val mime = seg.mimeType.lowercase()
+            when {
+                mime.contains("wav") || mime.contains("pcm") -> {
+                    val info = extractPcm(seg.bytes, mime)
+                    if (info != null) {
+                        pcmParts += info.first
+                        rates += info.second
+                    }
+                }
+                else -> {
+                    // mp3/aac/opus 等压缩格式不能直接拼
+                    return Result.failure(
+                        IllegalStateException(
+                            "厂商返回的是 $mime 压缩音频，无法直接拼接。" +
+                            "请在 API 配置的高级参数里设置 format=wav（或 response_format=wav）。"
+                        )
+                    )
+                }
+            }
+        }
+        if (pcmParts.isEmpty()) {
+            return Result.failure(IllegalStateException("没有可拼接的 PCM 数据"))
+        }
+
+        return Result.success(joinPcm(pcmParts, rates, gapMs))
+    }
+
+    /** 兼容旧签名：仅当能确认是 WAV/PCM 时使用 */
+    fun join(segments: List<ByteArray>, gapMs: Int = SILENCE_MS): ByteArray? {
+        if (segments.isEmpty()) return null
+        val pcmParts = mutableListOf<ByteArray>()
+        val rates = mutableListOf<Int>()
+        for (seg in segments) {
+            val info = extractPcm(seg, "audio/wav") ?: continue
             pcmParts += info.first
             rates += info.second
         }
         if (pcmParts.isEmpty()) return null
+        return joinPcm(pcmParts, rates, gapMs)
+    }
+
+    private fun joinPcm(
+        pcmParts: List<ByteArray>,
+        rates: List<Int>,
+        gapMs: Int,
+    ): ByteArray {
+        if (pcmParts.isEmpty()) return ByteArray(0)
 
         // 统一重采样到 TARGET_RATE（最近邻，够用且无依赖）
         val normalized = pcmParts.mapIndexed { i, pcm ->
@@ -52,7 +103,7 @@ object AudioJoiner {
     }
 
     /** 从 WAV 或裸 PCM 中取出 PCM 数据与采样率 */
-    private fun extractPcm(bytes: ByteArray): Pair<ByteArray, Int>? {
+    private fun extractPcm(bytes: ByteArray, mime: String = "audio/wav"): Pair<ByteArray, Int>? {
         if (bytes.size < 12) return null
 
         // 判断是否 RIFF/WAVE
@@ -61,8 +112,9 @@ object AudioJoiner {
                 String(bytes, 8, 4, Charsets.US_ASCII) == "WAVE"
 
         if (!isWav) {
-            // 当作裸 PCM，按默认采样率
-            return bytes to TARGET_RATE
+            // 只有明确声明 pcm 且不是压缩格式时，才当裸 PCM
+            if (mime.contains("pcm")) return bytes to TARGET_RATE
+            return null
         }
 
         var offset = 12

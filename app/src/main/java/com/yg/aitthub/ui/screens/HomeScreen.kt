@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.yg.aitthub.ui.navigateTab
 import com.yg.aitthub.tts.ProviderRegistry
 import com.yg.aitthub.ui.components.BrandMark
 import com.yg.aitthub.ui.components.GlassPanel
@@ -146,14 +147,14 @@ fun HomeScreen(nav: NavController) {
                             subtitle = "${st.configs.size} 个配置",
                             leading = { IconBubble(Icons.Filled.Cloud, GlowViolet) },
                             trailing = { Chevron() },
-                            onClick = { nav.navigate("api") },
+                            onClick = { nav.navigateTab("api") },
                         )
                         GlassRow(
                             title = "模型与音色",
                             subtitle = "${st.voices.size} 个音色",
                             leading = { IconBubble(Icons.Filled.GraphicEq, GlowCyan) },
                             trailing = { Chevron() },
-                            onClick = { nav.navigate("voices") },
+                            onClick = { nav.navigateTab("voices") },
                         )
                         GlassRow(
                             title = "语音参数",
@@ -198,7 +199,7 @@ fun HomeScreen(nav: NavController) {
                             subtitle = "127.0.0.1:${st.server.port}",
                             leading = { IconBubble(Icons.Filled.WifiTethering, GlowBlue) },
                             trailing = { Chevron() },
-                            onClick = { nav.navigate("server") },
+                            onClick = { nav.navigateTab("server") },
                         )
                     }
                 }
@@ -209,7 +210,7 @@ fun HomeScreen(nav: NavController) {
                 item {
                     StaggerIn(4) {
                         GlassPanel(
-                            onClick = { nav.navigate(if (config == null) "api" else "voices") },
+                            onClick = { nav.navigateTab(if (config == null) "api" else "voices") },
                             padding = 20,
                             corner = 24,
                             strong = true,

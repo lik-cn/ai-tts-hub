@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -114,111 +114,109 @@ fun ApiListScreen(nav: NavController) {
                 }
             } else {
                 itemsIndexed(st.configs, key = { _, c -> c.id }) { idx, cfg ->
-                    StaggerIn(idx + 1) {
-                        val provider = ProviderRegistry.byId(cfg.providerId)
-                        val isActive = st.active.configId == cfg.id
-                        val tr = testResult?.takeIf { it.first == cfg.id }?.second
+                    val provider = ProviderRegistry.byId(cfg.providerId)
+                    val isActive = st.active.configId == cfg.id
+                    val tr = testResult?.takeIf { it.first == cfg.id }?.second
 
-                        GlassPanel(
-                            onClick = { nav.navigate("api/edit?configId=${cfg.id}") },
-                            padding = 18,
-                            corner = 22,
-                            strong = isActive,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(36.dp)
-                                        .background(
-                                            providerColor(cfg.providerId).copy(alpha = 0.22f),
-                                            RoundedCornerShape(12.dp),
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        (provider?.displayName ?: cfg.providerId).take(1),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            cfg.name,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        if (isActive) {
-                                            Spacer(Modifier.width(6.dp))
-                                            Icon(
-                                                Icons.Filled.Check, null,
-                                                Modifier.size(13.dp),
-                                                tint = MaterialTheme.colorScheme.secondary,
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        provider?.displayName ?: cfg.providerId,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (!isActive) {
-                                    TextButton(onClick = { vm.activateConfig(cfg.id) }) {
-                                        Text("启用", style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                            }
-
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                cfg.baseUrl,
-                                style = MonoStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                "模型 ${cfg.model}",
-                                style = MonoStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-
-                            Spacer(Modifier.height(12.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                    GlassPanel(
+                        onClick = { nav.navigate("api/edit?configId=${cfg.id}") },
+                        padding = 18,
+                        corner = 22,
+                        strong = isActive,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .background(
+                                        providerColor(cfg.providerId).copy(alpha = 0.22f),
+                                        RoundedCornerShape(12.dp),
+                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                GhostPill(
-                                    text = "测试",
-                                    height = 36,
-                                    enabled = !busy,
-                                    onClick = { vm.testConfig(cfg) },
+                                Text(
+                                    (provider?.displayName ?: cfg.providerId).take(1),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                GhostPill(
-                                    text = "拉音色",
-                                    height = 36,
-                                    onClick = { vm.refreshVoices(cfg) },
-                                )
-                                Spacer(Modifier.weight(1f))
-                                TextButton(onClick = { vm.deleteConfig(cfg.id) }) {
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "删除",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.error,
+                                        cfg.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
                                     )
+                                    if (isActive) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Icon(
+                                            Icons.Filled.Check, null,
+                                            Modifier.size(13.dp),
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    provider?.displayName ?: cfg.providerId,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (!isActive) {
+                                TextButton(onClick = { vm.activateConfig(cfg.id) }) {
+                                    Text("启用", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
+                        }
 
-                            if (tr != null) {
-                                Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            cfg.baseUrl,
+                            style = MonoStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            "模型 ${cfg.model}",
+                            style = MonoStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            GhostPill(
+                                text = "测试",
+                                height = 36,
+                                enabled = !busy,
+                                onClick = { vm.testConfig(cfg) },
+                            )
+                            GhostPill(
+                                text = "拉音色",
+                                height = 36,
+                                onClick = { vm.refreshVoices(cfg) },
+                            )
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { vm.deleteConfig(cfg.id) }) {
                                 Text(
-                                    tr.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (tr.ok) MaterialTheme.colorScheme.secondary
-                                    else MaterialTheme.colorScheme.error,
+                                    "删除",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.error,
                                 )
                             }
+                        }
+
+                        if (tr != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                tr.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (tr.ok) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                 }

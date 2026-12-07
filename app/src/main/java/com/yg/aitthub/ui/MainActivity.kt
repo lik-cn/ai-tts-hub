@@ -99,6 +99,26 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
+/**
+ * Tab 页统一导航逻辑。
+ *
+ * 首页卡片与底栏必须用同一套逻辑，否则返回栈状态不一致：
+ * 从首页卡片进入 api 页后，底栏的「首页」点不回去。
+ *
+ * popUpTo(startDestination) + launchSingleTop + restoreState：
+ * - 保证栈里始终只有 home + 当前 tab
+ * - 从任意 tab 点 home 都能回到首页
+ * - 切 tab 时保留各自状态
+ */
+fun androidx.navigation.NavController.navigateTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.startDestinationId) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
@@ -124,41 +144,35 @@ fun AppRoot() {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (showBar) {
-                // 悬浮玻璃胶囊底栏，参照图中的悬浮元素
+                // 悬浮玻璃胶囊底栏
                 Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            ) {
+                Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .clip(RoundedCornerShape(9999.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                        .border(
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                            RoundedCornerShape(9999.dp),
+                        )
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(9999.dp))
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-                            .border(
-                                BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
-                                RoundedCornerShape(9999.dp),
-                            )
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
                     tabs.forEach { tab ->
                         val selected =
                             backStack?.destination?.hierarchy?.any { it.route == tab.route } == true
                         TabButton(
                             tab = tab,
                             selected = selected,
-                            onClick = {
-                                nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.startDestinationId) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { nav.navigateTab(tab.route) },
                         )
                     }
-                    }
+                }
                 }
             }
         },
