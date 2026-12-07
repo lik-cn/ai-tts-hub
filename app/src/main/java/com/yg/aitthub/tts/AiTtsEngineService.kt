@@ -44,6 +44,10 @@ class AiTtsEngineService : TextToSpeechService() {
         }
     }
 
+    override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int {
+        return onIsLanguageAvailable(lang, country, variant)
+    }
+
     override fun onGetLanguage(): Array<String> {
         return arrayOf("zho", "CHN", "")
     }
@@ -72,12 +76,8 @@ class AiTtsEngineService : TextToSpeechService() {
         }
     }
 
-    override fun onGetDefaultVoiceName(): String? {
-        val st = app.repo.stateSnapshot()
-        val config = st.configs.firstOrNull { it.id == st.active.configId } ?: return null
-        return st.voices.firstOrNull {
-            it.configId == config.id && it.voiceId == st.active.voiceId
-        }?.voiceId
+    override fun onGetDefaultVoice(): android.speech.tts.Voice? {
+        return onGetVoices().firstOrNull()
     }
 
     override fun onLoadVoice(voiceName: String?): Int {
@@ -91,6 +91,7 @@ class AiTtsEngineService : TextToSpeechService() {
             it.configId == config.id && it.voiceId == voiceName
         } ?: return TextToSpeech.ERROR
 
+        selectedVoiceName = voiceName
         runBlocking {
             runCatching { app.repo.setActive(config.id, voice.voiceId) }
         }
@@ -104,6 +105,10 @@ class AiTtsEngineService : TextToSpeechService() {
 
     @Volatile
     private var stopped = false
+
+    /** 系统通过 onLoadVoice 选中的音色名 */
+    @Volatile
+    private var selectedVoiceName: String? = null
 
     /**
      * 核心：系统请求合成一段文本。
@@ -133,7 +138,7 @@ class AiTtsEngineService : TextToSpeechService() {
             }
 
         // 优先用系统指定的音色（onLoadVoice 设置的），否则用 App 内选中的
-        val voiceName = request.voice?.name
+        val voiceName = selectedVoiceName
         val voice: VoiceRecord = (voiceName?.let { vn ->
             st.voices.firstOrNull { it.configId == config.id && it.voiceId == vn }
         } ?: st.voices.firstOrNull {

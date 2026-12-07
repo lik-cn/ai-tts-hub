@@ -407,6 +407,7 @@ fun DialogueScreen(nav: NavController) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun VoicePickerRow(
     label: String,

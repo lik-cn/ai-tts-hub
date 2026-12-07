@@ -278,7 +278,7 @@ fun VoiceScreen(nav: NavController) {
         ManualVoiceSheet(
             onDismiss = { showManual = false },
             onAdd = { vid, nm, desc, lang ->
-                vm.addManualVoice(config, vid, nm, desc, lang)
+                vm.addManualVoice(config!!, vid, nm, desc, lang)
                 showManual = false
             },
         )
