@@ -13,20 +13,20 @@ android {
         applicationId = "com.yg.aitthub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         vectorDrawables { useSupportLibrary = true }
     }
 
     signingConfigs {
         create("release") {
-            val ksPath = System.getenv("KEYSTORE_PATH")
-            if (ksPath != null && file(ksPath).exists()) {
-                storeFile = file(ksPath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
-            }
+            // 固定签名：仓库内自带的 PKCS12 密钥，保证每次 CI 构建签名一致，
+            // 用户可以直接覆盖安装，不会报「签名不一致」。
+            storeFile = file("release.p12")
+            storeType = "PKCS12"
+            storePassword = "aitts123456"
+            keyAlias = "aitts"
+            keyPassword = "aitts123456"
         }
     }
 
@@ -34,15 +34,12 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            val ksPath = System.getenv("KEYSTORE_PATH")
-            signingConfig = if (ksPath != null && file(ksPath).exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"
+            // debug 也用同一把钥匙，避免 debug/release 互相覆盖时签名冲突
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
