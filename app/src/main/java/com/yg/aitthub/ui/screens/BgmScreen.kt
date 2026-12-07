@@ -325,7 +325,8 @@ fun BgmScreen(nav: NavController) {
                     val isCurrent = current?.id == track.id
                     GlassPanel(
                         onClick = {
-                            player.playPool(library.tracks, mode, startAt = i, volume = 0.8f)
+                            val idx = library.tracks.indexOf(track)
+                            player.playPool(library.tracks, mode, startAt = idx, volume = 0.8f)
                         },
                         padding = 12,
                         corner = 18,

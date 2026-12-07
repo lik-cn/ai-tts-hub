@@ -113,7 +113,7 @@ fun ApiListScreen(nav: NavController) {
                     }
                 }
             } else {
-                itemsIndexed(st.configs, key = { _, c -> c.id }) { idx, cfg ->
+                items(st.configs, key = { it.id }) { cfg ->
                     val provider = ProviderRegistry.byId(cfg.providerId)
                     val isActive = st.active.configId == cfg.id
                     val tr = testResult?.takeIf { it.first == cfg.id }?.second
