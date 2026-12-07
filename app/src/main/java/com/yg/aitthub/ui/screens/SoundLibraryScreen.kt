@@ -1,5 +1,6 @@
 package com.yg.aitthub.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,7 @@ import com.yg.aitthub.ui.theme.GlowViolet
  *
  * 独立于人声音色管理，试听、朗读、对话播讲里都能用。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SoundLibraryScreen(nav: NavController) {
     val ctx = LocalContext.current

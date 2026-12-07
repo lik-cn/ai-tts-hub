@@ -1,5 +1,6 @@
 package com.yg.aitthub.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -178,7 +179,7 @@ fun RolePoolScreen(nav: NavController) {
                                     height = 36,
                                     onClick = {
                                         // 将此池应用到对话播讲页：存到 App 的临时选择
-                                        app.repo.saveSelectedRolePool(pool.id)
+                                        scope.launch { app.repo.saveSelectedRolePool(pool.id) }
                                         nav.navigate("dialogue")
                                     },
                                     modifier = Modifier.weight(1f),
