@@ -1,5 +1,7 @@
 package com.yg.aitthub.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -28,12 +33,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,9 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.yg.aitthub.audio.PreviewPlayer
 import com.yg.aitthub.data.model.SoundEffect
-import com.yg.aitthub.data.model.VoiceSettings
+import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlowBackground
@@ -51,37 +55,83 @@ import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowViolet
-
+import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
- * 音效库：从 MultiTTS 分离出的音效（打雷、打斗、环境声等）。
+ * 音效库：本地音频文件导入。
  *
- * 独立于人声音色管理，试听、朗读、对话播讲里都能用。
+ * 不再从 MultiTTS 转发器拉取音效——那些音效靠特殊信号触发，
+ * 通过 /forward 传文本只会得到朗读，没法用。
+ * 现在直接导入本地音频文件，用 MediaPlayer 播放。
+ * 试听、朗读、对话播讲里都能用。
  */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SoundLibraryScreen(nav: NavController) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as com.yg.aitthub.App
+    val vm = rememberMainViewModel()
     val st by app.repo.state.collectAsStateWithLifecycle()
-
-    val player = remember { PreviewPlayer(ctx.cacheDir) }
     val scope = rememberCoroutineScope()
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { player.stop() }
+
+    // 文件选择：音频文件
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val tracks = com.yg.aitthub.data.io.MusicImporter.import(ctx, uris)
+                val effects = tracks.map { t ->
+                    SoundEffect(
+                        id = UUID.randomUUID().toString(),
+                        uri = t.uri,
+                        name = t.title,
+                        category = "导入音效",
+                        durationMs = t.durationMs,
+                        sizeBytes = t.sizeBytes,
+                    )
+                }
+                effects.forEach { app.repo.addSoundEffect(it) }
+            }
+        }
+    }
+
+    val player = remember { android.media.MediaPlayer() }
+    var playingId by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { runCatching { player.release() } }
     }
 
     var query by remember { mutableStateOf("") }
     var categoryFilter by remember { mutableStateOf<String?>(null) }
+    var editingCategory by remember { mutableStateOf<SoundEffect?>(null) }
+    var categoryInput by remember { mutableStateOf("") }
 
     val effects = st.soundEffects
     val categories = effects.mapNotNull { it.category }.distinct().sorted()
 
     val filtered = effects.filter { e ->
         (query.isBlank() || e.name.contains(query, true) ||
-                (e.desc?.contains(query, true) == true) ||
                 (e.category?.contains(query, true) == true)) &&
                 (categoryFilter == null || e.category == categoryFilter)
+    }
+
+    fun play(effect: SoundEffect) {
+        runCatching {
+            if (playingId == effect.id) {
+                player.stop()
+                player.reset()
+                playingId = null
+                return
+            }
+            player.reset()
+            player.setDataSource(ctx, android.net.Uri.parse(effect.uri))
+            player.prepare()
+            player.start()
+            playingId = effect.id
+            player.setOnCompletionListener { playingId = null }
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -101,10 +151,15 @@ fun SoundLibraryScreen(nav: NavController) {
                         Column(Modifier.weight(1f)) {
                             Text("音效库", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "${effects.size} 个音效",
+                                "${effects.size} 个音效 · 本地文件",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        IconButton(onClick = {
+                            picker.launch(com.yg.aitthub.data.io.MusicImporter.MIME_FILTER)
+                        }) {
+                            Icon(Icons.Filled.Add, "导入音效")
                         }
                     }
                 }
@@ -114,7 +169,7 @@ fun SoundLibraryScreen(nav: NavController) {
                 StaggerIn(1) {
                     GlassPanel(padding = 16, corner = 20) {
                         Text(
-                            "音效来自 MultiTTS 转发器，可在试听、朗读和对话播讲中使用。",
+                            "导入本地音频文件作为音效。可用于试听、朗读和对话播讲。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -164,7 +219,7 @@ fun SoundLibraryScreen(nav: NavController) {
                         Text("音效库是空的", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "在 API 页添加 MultiTTS 转发器并拉取音色，音效会自动进入这里",
+                            "点击右上角 + 导入本地音频文件（mp3/m4a/flac/wav/ogg）",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -177,18 +232,14 @@ fun SoundLibraryScreen(nav: NavController) {
                             Box(
                                 Modifier
                                     .size(38.dp)
-                                    .background(
-                                        if (effect.name.contains("雷") || effect.name.contains("雨"))
-                                            GlowCyan.copy(alpha = 0.24f)
-                                        else GlowViolet.copy(alpha = 0.24f),
-                                        CircleShape,
-                                    ),
+                                    .background(GlowCyan.copy(alpha = 0.22f), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    effect.name.take(1),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
+                                Icon(
+                                    if (playingId == effect.id) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                                    null,
+                                    Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                             Spacer(Modifier.width(12.dp))
@@ -198,37 +249,35 @@ fun SoundLibraryScreen(nav: NavController) {
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                 )
-                                listOfNotNull(effect.category, effect.desc?.take(24))
-                                    .joinToString(" · ")
-                                    .takeIf { it.isNotBlank() }
-                                    ?.let {
-                                        Text(
-                                            it,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                                Text(
+                                    listOfNotNull(
+                                        effect.category,
+                                        com.yg.aitthub.data.io.MusicImporter.formatSize(effect.sizeBytes).takeIf { it.isNotBlank() },
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { play(effect) }) {
+                                Icon(
+                                    if (playingId == effect.id) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                                    if (playingId == effect.id) "停止" else "播放",
+                                    Modifier.size(20.dp),
+                                )
                             }
                             IconButton(onClick = {
-                                scope.launch {
-                                    runCatching {
-                                        val cfg = st.configs.firstOrNull { it.id == effect.configId }
-                                            ?: return@launch
-                                        val voice = app.repo.voicesFor(cfg.id)
-                                            .firstOrNull { it.voiceId == effect.voiceId }
-                                            ?: return@launch
-                                        val params = app.engine.paramsOf(cfg, voice, null)
-                                        val audio = app.engine.synthesize(
-                                            cfg, voice, params, "音效", useCache = true,
-                                        )
-                                        player.play(audio) {}
-                                    }
-                                }
+                                editingCategory = effect
+                                categoryInput = effect.category ?: ""
+                            }) {
+                                Text("分类", style = MaterialTheme.typography.labelSmall)
+                            }
+                            IconButton(onClick = {
+                                scope.launch { app.repo.removeSoundEffect(effect.id) }
                             }) {
                                 Icon(
-                                    Icons.Filled.PlayArrow, "试听",
-                                    Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    Icons.Filled.Delete, "删除",
+                                    Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.error,
                                 )
                             }
                         }
@@ -238,5 +287,31 @@ fun SoundLibraryScreen(nav: NavController) {
 
             item { Spacer(Modifier.height(20.dp)) }
         }
+    }
+
+    editingCategory?.let { effect ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editingCategory = null },
+            title = { Text("设置分类") },
+            text = {
+                GlassField(
+                    value = categoryInput,
+                    onValueChange = { categoryInput = it },
+                    placeholder = "如：天气 / 打斗 / 环境",
+                    label = "分类名",
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    scope.launch {
+                        app.repo.updateSoundEffect(effect.copy(category = categoryInput.trim()))
+                        editingCategory = null
+                    }
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { editingCategory = null }) { Text("取消") }
+            },
+        )
     }
 }

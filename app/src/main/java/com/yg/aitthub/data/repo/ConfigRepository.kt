@@ -199,8 +199,14 @@ class ConfigRepository(context: Context) {
 
     suspend fun addSoundEffect(effect: com.yg.aitthub.data.model.SoundEffect) {
         val cur = _state.value
-        if (cur.soundEffects.any { it.configId == effect.configId && it.voiceId == effect.voiceId }) return
+        if (cur.soundEffects.any { it.uri == effect.uri }) return
         persist(cur.copy(soundEffects = cur.soundEffects + effect))
+    }
+
+    suspend fun updateSoundEffect(effect: com.yg.aitthub.data.model.SoundEffect) {
+        persist(_state.value.copy(
+            soundEffects = _state.value.soundEffects.map { if (it.id == effect.id) effect else it }
+        ))
     }
 
     suspend fun removeSoundEffect(id: String) {

@@ -38,14 +38,14 @@ data class PoolRole(
 @Serializable
 data class SoundEffect(
     val id: String,
-    /** 原始 configId + voiceId，用于调用 */
-    val configId: String,
-    val voiceId: String,
-    /** 显示名，如「🌩️打雷声」 */
+    /** 本地文件 URI（SAF，带持久化读权限） */
+    val uri: String,
+    /** 显示名，如「打雷声」 */
     val name: String,
     /** 分类，如「天气」「打斗」「环境」 */
     val category: String? = null,
-    val desc: String? = null,
+    val durationMs: Long = 0,
+    val sizeBytes: Long = 0,
     val addedAt: Long = System.currentTimeMillis(),
 )
 

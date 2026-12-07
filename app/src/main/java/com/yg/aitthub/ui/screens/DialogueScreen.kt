@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -601,6 +602,7 @@ private fun VoicePickerRow(
     onSelect: (VoiceRecord) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
 
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -616,21 +618,45 @@ private fun VoicePickerRow(
             )
         }
         if (expanded) {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("搜索音色名称 / Voice ID") },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                singleLine = true,
+                leadingIcon = {
+                    Icon(androidx.compose.material.icons.Icons.Filled.Search, null, Modifier.size(16.dp))
+                },
+                textStyle = MaterialTheme.typography.bodySmall,
+            )
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(top = 6.dp),
+                modifier = Modifier.padding(top = 8.dp),
             ) {
-                voices.take(20).forEach { v ->
+                val matches = voices.filter { v ->
+                    search.isBlank() || v.name.contains(search, true) ||
+                            v.voiceId.contains(search, true) ||
+                            v.tags.any { it.contains(search, true) }
+                }
+                matches.take(60).forEach { v ->
                     FilterChip(
                         selected = selected?.id == v.id,
-                        onClick = { onSelect(v); expanded = false },
+                        onClick = { onSelect(v); expanded = false; search = "" },
                         label = { Text(v.name, style = MaterialTheme.typography.labelSmall) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         ),
                     )
                 }
+            }
+            if (voices.size > 60 && search.isBlank()) {
+                Text(
+                    "仅显示前 60 个，输入关键词搜索全部",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
         }
         androidx.compose.material3.TextButton(onClick = { expanded = !expanded }) {

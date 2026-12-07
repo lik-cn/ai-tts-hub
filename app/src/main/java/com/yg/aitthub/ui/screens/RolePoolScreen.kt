@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -351,6 +352,7 @@ private fun RoleEditorRow(
     onChange: (PoolRole) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
     val selectedVoice = voices.firstOrNull { it.configId == role.configId && it.voiceId == role.voiceId }
 
     Column(Modifier.fillMaxWidth()) {
@@ -370,21 +372,48 @@ private fun RoleEditorRow(
             )
         }
         if (expanded) {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("搜索音色名称 / Voice ID") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall,
+                leadingIcon = {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.Search, null,
+                        Modifier.size(16.dp),
+                    )
+                },
+            )
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(vertical = 4.dp),
             ) {
-                voices.take(40).forEach { v ->
+                val matches = voices.filter { v ->
+                    search.isBlank() || v.name.contains(search, true) ||
+                            v.voiceId.contains(search, true) ||
+                            v.tags.any { it.contains(search, true) }
+                }
+                matches.take(60).forEach { v ->
                     androidx.compose.material3.FilterChip(
                         selected = v.configId == role.configId && v.voiceId == role.voiceId,
                         onClick = {
                             onChange(role.copy(configId = v.configId, voiceId = v.voiceId))
                             expanded = false
+                            search = ""
                         },
                         label = { Text(v.name, style = MaterialTheme.typography.labelSmall) },
                     )
                 }
+            }
+            if (voices.size > 60 && search.isBlank()) {
+                Text(
+                    "仅显示前 60 个，输入关键词搜索全部",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

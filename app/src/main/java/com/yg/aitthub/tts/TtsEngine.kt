@@ -72,22 +72,9 @@ class TtsEngine(
         val ctx = contextOf(config)
         val voices = provider.fetchVoices(ctx)
 
-        // 音效与人声分离：音效进音效库，不污染音色列表
+        // 剔除 MultiTTS 音效：音效库改由本地文件导入，
+        // 转发器里的音效不进音色列表，也不进音效库。
         val humanVoices = voices.filter { !it.isEffect }
-        val effects = voices.filter { it.isEffect }
-
-        if (effects.isNotEmpty()) {
-            repo.replaceSoundEffects(effects.map { v ->
-                com.yg.aitthub.data.model.SoundEffect(
-                    id = java.util.UUID.randomUUID().toString(),
-                    configId = config.id,
-                    voiceId = v.id,
-                    name = v.name,
-                    category = v.tags.firstOrNull(),
-                    desc = v.description,
-                )
-            })
-        }
 
         val records = humanVoices.map { v ->
             VoiceRecord(
