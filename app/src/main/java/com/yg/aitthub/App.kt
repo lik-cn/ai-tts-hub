@@ -21,6 +21,6 @@ class App : Application() {
         repo = ConfigRepository(this)
         cache = AudioCache(this)
         engine = TtsEngine(repo, cache)
-        dialogue = com.yg.aitthub.tts.dialogue.DialogueGenerator(repo, engine)
+        dialogue = com.yg.aitthub.tts.dialogue.DialogueGenerator(repo, engine, this)
     }
 }

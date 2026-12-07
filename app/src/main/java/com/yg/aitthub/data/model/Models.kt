@@ -21,6 +21,8 @@ data class ApiConfig(
     /** 额外查询参数 */
     val extraQuery: Map<String, String> = emptyMap(),
     val enabled: Boolean = true,
+    /** 该 API 下所有音色的全局语速（倍率），支持调语速的音色默认跟随 */
+    val globalSpeed: Float = 1.0f,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -52,6 +54,8 @@ data class VoiceSettings(
     val configId: String,
     val voiceId: String,
     val speed: Float = 1.0f,
+    /** true = 该音色独立语速，不受全局语速控制 */
+    val independentSpeed: Boolean = false,
     val pitch: Float = 1.0f,
     val volume: Float = 0.5f,
     val emotionKey: String? = null,

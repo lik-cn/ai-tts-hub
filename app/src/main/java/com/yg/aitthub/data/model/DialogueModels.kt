@@ -98,4 +98,8 @@ data class DialogueLine(
     val text: String,
     /** AI 根据内容判断的情绪（Emotion.key） */
     val emotionKey: String? = null,
+    /** AI 分配的音效名称（来自音效库） */
+    val soundEffect: String? = null,
+    /** 音效时机：sync=与台词同时，before=提前 400ms */
+    val soundTiming: String = "sync",
 )

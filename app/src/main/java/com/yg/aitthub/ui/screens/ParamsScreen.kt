@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,7 @@ import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
+import kotlinx.coroutines.launch
 import com.yg.aitthub.ui.theme.MonoStyle
 import kotlin.math.roundToInt
 
@@ -56,6 +58,9 @@ import kotlin.math.roundToInt
 @Composable
 fun ParamsScreen(nav: NavController) {
     val vm = rememberMainViewModel()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val app = ctx.applicationContext as com.yg.aitthub.App
+    val scope = rememberCoroutineScope()
     val st by vm.state.collectAsStateWithLifecycle()
 
     val config = st.configs.firstOrNull { it.id == st.active.configId } ?: st.configs.firstOrNull()
@@ -83,6 +88,10 @@ fun ParamsScreen(nav: NavController) {
         val saved = st.settings.firstOrNull { it.configId == config.id && it.voiceId == voice.voiceId }
 
         var speed by remember(voice.voiceId) { mutableStateOf(saved?.speed ?: 1.0f) }
+        var independentSpeed by remember(voice.voiceId) {
+            mutableStateOf(saved?.independentSpeed ?: false)
+        }
+        var globalSpeed by remember { mutableStateOf(config.globalSpeed) }
         var pitch by remember(voice.voiceId) { mutableStateOf(saved?.pitch ?: 1.0f) }
         var volume by remember(voice.voiceId) { mutableStateOf(saved?.volume ?: 0.5f) }
         var emotion by remember(voice.voiceId) { mutableStateOf(saved?.emotionOrNull()) }
@@ -96,6 +105,7 @@ fun ParamsScreen(nav: NavController) {
             configId = config.id,
             voiceId = voice.voiceId,
             speed = speed,
+            independentSpeed = independentSpeed,
             pitch = pitch,
             volume = volume,
             emotionKey = emotion?.key,
@@ -206,12 +216,56 @@ fun ParamsScreen(nav: NavController) {
                         GlassSection("语速与音色")
                         Spacer(Modifier.height(10.dp))
                         if (caps.speed) {
+                            // 全局语速（该 API 下所有音色共享）
                             GlassSlider(
-                                label = "语速",
-                                value = speed,
+                                label = "全局语速（本 API 下所有音色）",
+                                value = globalSpeed,
                                 range = caps.speedRange,
-                                display = String.format("%.2fx", speed),
+                                display = String.format("%.2fx", globalSpeed),
+                                onChange = {
+                                    globalSpeed = it
+                                    scope.launch {
+                                        app.repo.upsertConfig(config.copy(globalSpeed = it), null)
+                                    }
+                                },
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            // 该音色独立语速 + 右下角勾选框
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "本音色语速",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "独立调整",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    androidx.compose.material3.Checkbox(
+                                        checked = independentSpeed,
+                                        onCheckedChange = { independentSpeed = it },
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                            GlassSlider(
+                                label = if (independentSpeed) "语速（独立）" else "语速（跟随全局）",
+                                value = if (independentSpeed) speed else globalSpeed,
+                                range = caps.speedRange,
+                                display = String.format(
+                                    "%.2fx",
+                                    if (independentSpeed) speed else globalSpeed,
+                                ),
                                 onChange = { speed = it },
+                                enabled = independentSpeed,
                             )
                         } else {
                             NotSupported("该厂商无独立语速参数")

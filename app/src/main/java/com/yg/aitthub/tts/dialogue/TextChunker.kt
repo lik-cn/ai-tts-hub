@@ -66,6 +66,9 @@ object TextChunker {
     /** 情绪标记：[开心] / （悲伤） 这类，1-6 个字符 */
     private val emotionTagRegex = Regex("""[\[（(]([^\]）)]{1,6})[\]）)]""")
 
+    /** 音效标记：[音效:雷声] / [音效:飓风/提前] */
+    private val soundTagRegex = Regex("""\[音效[:：]\s*([^\]]+)\]""")
+
     /**
      * 解析脚本。
      *
@@ -108,12 +111,25 @@ object TextChunker {
             .replace("】", "]")
             .trim()
 
-        // 提取情绪标记，并从行里移除，避免念出来
+        // 提取情绪与音效标记，并从行里移除，避免念出来
         val emoMatch = emotionTagRegex.find(s)
         val emotion = emoMatch?.let { Emotion.fromKeyCn(it.groupValues[1].trim()) }
-        val withoutEmo = if (emoMatch != null) {
+        var withoutEmo = if (emoMatch != null) {
             s.replace(emoMatch.value, "").trim()
         } else s
+
+        val soundMatch = soundTagRegex.find(withoutEmo)
+        var soundEffect: String? = null
+        var soundTiming = "sync"
+        if (soundMatch != null) {
+            val spec = soundMatch.groupValues[1].trim()
+            val parts = spec.split("/", "，", ",", limit = 2)
+            soundEffect = parts[0].trim().takeIf { it.isNotBlank() }
+            if (parts.size > 1 && (parts[1].contains("提前") || parts[1].contains("before", true))) {
+                soundTiming = "before"
+            }
+            withoutEmo = withoutEmo.replace(soundMatch.value, "").trim()
+        }
 
         // 按已知角色名匹配「名字: 正文」
         for (name in names) {
@@ -122,7 +138,7 @@ object TextChunker {
             if (m != null) {
                 val text = m.groupValues[1].trim()
                 if (text.isEmpty()) return null
-                return DialogueLine(name, text, emotion?.key)
+                return DialogueLine(name, text, emotion?.key, soundEffect, soundTiming)
             }
         }
 
@@ -143,7 +159,7 @@ object TextChunker {
                     "B", "乙" -> "B"
                     else -> return null
                 }
-                return DialogueLine(speaker, text, emotion?.key)
+                return DialogueLine(speaker, text, emotion?.key, soundEffect, soundTiming)
             }
         }
 

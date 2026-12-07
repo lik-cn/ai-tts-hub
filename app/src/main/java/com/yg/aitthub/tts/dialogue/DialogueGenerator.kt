@@ -36,6 +36,7 @@ import java.util.UUID
 class DialogueGenerator(
     private val repo: ConfigRepository,
     private val engine: TtsEngine,
+    private val appContextForDecode: android.content.Context,
     private val llm: LlmClient = LlmClient(),
 ) {
 
@@ -76,6 +77,9 @@ class DialogueGenerator(
     ): ByteArray {
         reset()
         try {
+            // 音效库名单，注入提示词让 AI 只能从中挑选
+            val soundEffectNames = repo.stateSnapshot().soundEffects.map { it.name }.distinct()
+
             // ---- 阶段 1：切片 ----
             _progress.value = DialogueProgress("切分文本", 0, 0, "分析段落结构")
             val chunks = TextChunker.split(sourceText, project.chunkSize)
@@ -98,7 +102,7 @@ class DialogueGenerator(
                     val raw = llm.chat(
                         cfg = llmConfig,
                         apiKey = llmKey,
-                        systemPrompt = buildSystemPrompt(project),
+                        systemPrompt = buildSystemPrompt(project, soundEffectNames),
                         userPrompt = buildUserPrompt(chunk.text, isFirst = i == 0, isLast = chunk.isLast),
                     )
                     val parsed = TextChunker.parseScript(raw, speakerNames(project))
@@ -185,16 +189,23 @@ class DialogueGenerator(
                     )
                     return@forEachIndexed
                 }
-                audioSegments += audio
+                if (line.soundEffect.isNullOrBlank()) {
+                    audioSegments += audio
+                } else {
+                    // AI 分配的音效：混入该句台词，按时机同步或提前
+                    val mixed = mixEffectIntoLine(audio, line, allLines.size)
+                    audioSegments += mixed
+                }
             }
 
             if (audioSegments.isEmpty()) throw TtsError.Parse("所有句子合成都失败了")
 
-            // ---- 阶段 4：拼接 ----
+            // ---- 阶段 4：拼接 + 背景音乐 ----
             _progress.value = DialogueProgress("拼接音频", audioSegments.size, audioSegments.size, "合并 ${audioSegments.size} 段")
-            val joined = AudioJoiner.joinWithResult(audioSegments).getOrElse { e ->
+            var joined = AudioJoiner.joinWithResult(audioSegments).getOrElse { e ->
                 throw TtsError.Parse(e.message ?: "音频拼接失败")
             }
+            joined = mixBackgroundMusic(joined) ?: joined
 
             _result.value = joined
             _progress.value = DialogueProgress(
@@ -235,7 +246,7 @@ class DialogueGenerator(
                 "生成对话脚本", i, chunks.size, "第 ${i + 1}/${chunks.size} 片",
             )
             val raw = llm.chat(
-                llmConfig, llmKey, buildSystemPrompt(project),
+                llmConfig, llmKey, buildSystemPrompt(project, emptyList()),
                 buildUserPrompt(chunk.text, isFirst = i == 0, isLast = chunk.isLast),
             )
             val parsed = TextChunker.parseScript(raw, speakerNames(project))
@@ -318,7 +329,7 @@ class DialogueGenerator(
      * 多人模式：注入用户填的角色名，旁白职责，其余交给 AI 按内容分配。
      * 双人模式：用原来的固定提示词。
      */
-    private fun buildSystemPrompt(project: DialogueProject): String {
+    private fun buildSystemPrompt(project: DialogueProject, soundEffectNames: List<String>): String {
         if (!project.isMulti) return SYSTEM_PROMPT
 
         val narrator = project.narrator()?.name ?: "旁白"
@@ -342,11 +353,68 @@ class DialogueGenerator(
             appendLine()
             appendLine("情绪标注规则：提问好奇→自然/惊讶，讲解陈述→自然/严肃，举例描述→开心/兴奋，转折警告→严肃，收尾安慰→温柔，紧张悬念→耳语。")
             appendLine()
+            if (soundEffectNames.isNotEmpty()) {
+                appendLine("9. 音效：当内容描述到某个声音时，用 [音效:名称] 标注；需要音效先响再说话时用 [音效:名称/提前]")
+                appendLine("   可用音效只有这些（必须原样使用，不要编造）：${soundEffectNames.take(60).joinToString("、")}")
+                appendLine("   时机规则：旁白描述场景声音→同步；角色提到已发生的声音（如「外面打雷了」）→提前")
+            }
+            appendLine()
             appendLine("输出示例：")
-            appendLine("$narrator: [自然] 今天我们聊聊一个有意思的话题。")
+            appendLine("$narrator: [自然][音效:风声] 今天我们聊聊一个有意思的话题。")
             appendLine("${roles.firstOrNull { it != narrator } ?: "角色一"}: [惊讶] 等等，这是真的吗？")
             appendLine("${roles.firstOrNull { it != narrator } ?: "角色一"}: [开心] 是的，而且比想象中更有趣。")
         }
+    }
+
+    /**
+     * 把 AI 分配的音效混入该句台词。
+     * sync = 音效与台词同时起；before = 音效提前 400ms（不足部分从 0 开始）。
+     */
+    private fun mixEffectIntoLine(
+        audio: com.yg.aitthub.tts.core.TtsAudio,
+        line: com.yg.aitthub.data.model.DialogueLine,
+        index: Int,
+    ): com.yg.aitthub.tts.core.TtsAudio {
+        val effect = repo.stateSnapshot().soundEffects
+            .firstOrNull { it.name == line.soundEffect } ?: return audio
+
+        val voicePcm = com.yg.aitthub.audio.AudioMixer.wavToPcm(audio.bytes) ?: return audio
+        val effectPcm = com.yg.aitthub.audio.AudioMixer.decodeToPcm(
+            appContextForDecode, effect.uri,
+        ) ?: return audio
+
+        // 音效压低到 40%，不盖住人声
+        val offsetMs = if (line.soundTiming == "before") -400 else 0
+        val mixed = com.yg.aitthub.audio.AudioMixer.overlayAt(
+            voicePcm, effectPcm, offsetMs, effectGain = 0.4f,
+        )
+        return com.yg.aitthub.tts.core.TtsAudio(
+            com.yg.aitthub.audio.AudioMixer.toWav(mixed),
+            "audio/wav",
+        )
+    }
+
+    /**
+     * 把背景音乐铺到整条音频底下。
+     * 从音乐池按顺序取第一首，循环拉伸到覆盖人声长度。
+     */
+    private fun mixBackgroundMusic(voiceWav: ByteArray): ByteArray? {
+        val m = repo.stateSnapshot().bgm
+        if (!m.config.enabled || m.tracks.isEmpty()) return null
+
+        val voicePcm = com.yg.aitthub.audio.AudioMixer.wavToPcm(voiceWav) ?: return null
+        val bgmPcm = com.yg.aitthub.audio.AudioMixer.decodeToPcm(
+            appContextForDecode, m.tracks[0].uri,
+        ) ?: return null
+
+        // BGM 循环铺满人声长度
+        val padded = ShortArray(voicePcm.size) { i ->
+            bgmPcm[i % bgmPcm.size]
+        }
+        val mixed = com.yg.aitthub.audio.AudioMixer.mix(
+            listOf(voicePcm to 1.0f, padded to m.config.bgmVolume)
+        )
+        return com.yg.aitthub.audio.AudioMixer.toWav(mixed)
     }
 
     /**

@@ -136,7 +136,13 @@ class TtsEngine(
         val caps = providerOf(config).capabilities
         return TtsParams(
             voiceId = voice.voiceId,
-            speed = if (caps.speed) (settings?.speed ?: 1.0f) else 1.0f,
+            speed = if (caps.speed) {
+                if (settings?.independentSpeed == true) {
+                    settings.speed
+                } else {
+                    config.globalSpeed
+                }
+            } else 1.0f,
             pitch = if (caps.pitch) (settings?.pitch ?: 1.0f) else 1.0f,
             volume = if (caps.volume) (settings?.volume ?: 0.5f) else 0.5f,
             emotion = if (caps.emotions != null) settings?.emotionOrNull() else null,
