@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -29,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +60,7 @@ import com.yg.aitthub.audio.MusicPlayer
 import com.yg.aitthub.audio.PreviewPlayer
 import com.yg.aitthub.data.io.TextImporter
 import com.yg.aitthub.data.model.DialogueLine
+import com.yg.aitthub.data.model.DialogueSpeaker
 import com.yg.aitthub.data.model.LlmConfig
 import com.yg.aitthub.data.model.VoiceRecord
 import com.yg.aitthub.ui.components.GlassPanel
@@ -106,8 +109,28 @@ fun DialogueScreen(nav: NavController) {
     var sourceText by remember { mutableStateOf("") }
     var fileName by remember { mutableStateOf("") }
 
-    // 音色选择
+    // 多人对话：旁白 + 角色列表（用户只填名称+音色，AI 按内容分配台词）
     val allVoices = st.voices
+
+    // 模式：true=多人（旁白+角色），false=双人（旧模式）
+    var multiMode by remember { mutableStateOf(true) }
+
+    // 旁白音色（唯一）
+    var narratorVoice by remember { mutableStateOf<VoiceRecord?>(null) }
+
+    // 角色列表：每个角色一个可编辑项
+    data class RoleDraft(
+        val id: String = java.util.UUID.randomUUID().toString(),
+        val name: String = "",
+        val voice: VoiceRecord? = null,
+    )
+    var roles by remember {
+        mutableStateOf(
+            listOf(RoleDraft(name = "角色1"), RoleDraft(name = "角色2"))
+        )
+    }
+
+    // 旧双人模式音色
     var voiceA by remember { mutableStateOf<VoiceRecord?>(null) }
     var voiceB by remember { mutableStateOf<VoiceRecord?>(null) }
 
@@ -198,25 +221,123 @@ fun DialogueScreen(nav: NavController) {
                 }
             }
 
-            // ---- 音色 ----
-            item { GlassSection("2 · 两个音色") }
+            // ---- 说话人 ----
+            item { GlassSection("2 · 说话人") }
             item {
                 GlassPanel {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        VoicePickerRow(
-                            label = "主持人 A",
-                            hint = "提问、引导",
-                            voices = allVoices,
-                            selected = voiceA,
-                            onSelect = { voiceA = it },
-                        )
-                        VoicePickerRow(
-                            label = "主持人 B",
-                            hint = "解答、展开",
-                            voices = allVoices,
-                            selected = voiceB,
-                            onSelect = { voiceB = it },
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // 模式切换
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = multiMode,
+                                onClick = { multiMode = true },
+                                label = { Text("多人对话", style = MaterialTheme.typography.labelMedium) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+                                ),
+                            )
+                            FilterChip(
+                                selected = !multiMode,
+                                onClick = { multiMode = false },
+                                label = { Text("双人（旧）", style = MaterialTheme.typography.labelMedium) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+                                ),
+                            )
+                        }
+
+                        if (multiMode) {
+                            Text(
+                                "旁白唯一，角色不限数量。你只填名字、选音色，谁说什么由 AI 根据内容决定。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+
+                            // 旁白（唯一）
+                            VoicePickerRow(
+                                label = "旁白（叙述/过渡）",
+                                hint = "唯一，不可删除",
+                                voices = allVoices,
+                                selected = narratorVoice,
+                                onSelect = { narratorVoice = it },
+                            )
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                            // 角色列表
+                            Text(
+                                "角色 · ${roles.size}",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            roles.forEachIndexed { idx, role ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    OutlinedTextField(
+                                        value = role.name,
+                                        onValueChange = { newName ->
+                                            roles = roles.mapIndexed { i, r ->
+                                                if (i == idx) r.copy(name = newName) else r
+                                            }
+                                        },
+                                        label = { Text("角色名") },
+                                        placeholder = { Text("如：诸葛亮") },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    IconButton(
+                                        onClick = {
+                                            roles = roles.filterIndexed { i, _ -> i != idx }
+                                        },
+                                        enabled = roles.size > 1,
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Delete, "删除角色",
+                                            Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
+                                VoicePickerRow(
+                                    label = "  · ${role.name.ifBlank { "角色${idx + 1}" }} 的音色",
+                                    hint = "",
+                                    voices = allVoices,
+                                    selected = role.voice,
+                                    onSelect = { v ->
+                                        roles = roles.mapIndexed { i, r ->
+                                            if (i == idx) r.copy(voice = v) else r
+                                        }
+                                    },
+                                )
+                            }
+
+                            GhostPill(
+                                text = "+ 添加角色",
+                                onClick = {
+                                    roles = roles + RoleDraft(name = "角色${roles.size + 1}")
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            VoicePickerRow(
+                                label = "主持人 A",
+                                hint = "提问、引导",
+                                voices = allVoices,
+                                selected = voiceA,
+                                onSelect = { voiceA = it },
+                            )
+                            VoicePickerRow(
+                                label = "主持人 B",
+                                hint = "解答、展开",
+                                voices = allVoices,
+                                selected = voiceB,
+                                onSelect = { voiceB = it },
+                            )
+                        }
+
                         if (allVoices.isEmpty()) {
                             Text(
                                 "还没有音色，先去「音色」页获取",
@@ -302,25 +423,58 @@ fun DialogueScreen(nav: NavController) {
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val canGenerate = !running && sourceText.length > 50 && llmKey.isNotBlank() &&
+                            if (multiMode) {
+                                narratorVoice != null && roles.any { it.voice != null && it.name.isNotBlank() }
+                            } else {
+                                voiceA != null && voiceB != null
+                            }
+
                     BlackPill(
                         text = if (running) "生成中…" else "开始生成对话",
-                        enabled = !running && sourceText.length > 50 &&
-                                voiceA != null && voiceB != null && llmKey.isNotBlank(),
+                        enabled = canGenerate,
                         loading = running,
                         onClick = {
-                            val a = voiceA ?: return@BlackPill
-                            val b = voiceB ?: return@BlackPill
                             scope.launch {
                                 runCatching {
                                     app.repo.saveLlmConfig(st.llm, llmKey)
-                                    gen.generate(
-                                        project = com.yg.aitthub.tts.dialogue.DialogueGenerator.newProject(
+                                    val project = if (multiMode) {
+                                        val narrator = narratorVoice ?: return@launch
+                                        val speakerList = mutableListOf<DialogueSpeaker>()
+                                        speakerList += DialogueSpeaker(
+                                            name = "旁白",
+                                            configId = narrator.configId,
+                                            voiceId = narrator.voiceId,
+                                            isNarrator = true,
+                                        )
+                                        roles.forEach { r ->
+                                            val v = r.voice ?: return@forEach
+                                            if (r.name.isBlank()) return@forEach
+                                            speakerList += DialogueSpeaker(
+                                                name = r.name.trim(),
+                                                configId = v.configId,
+                                                voiceId = v.voiceId,
+                                            )
+                                        }
+                                        com.yg.aitthub.tts.dialogue.DialogueGenerator.newMultiProject(
+                                            title = fileName.ifBlank { "对话" },
+                                            sourceText = sourceText,
+                                            speakers = speakerList,
+                                            autoEmotion = autoEmotion,
+                                        )
+                                    } else {
+                                        val a = voiceA ?: return@launch
+                                        val b = voiceB ?: return@launch
+                                        com.yg.aitthub.tts.dialogue.DialogueGenerator.newProject(
                                             title = fileName.ifBlank { "对话" },
                                             sourceText = sourceText,
                                             configA = a.configId, voiceA = a.voiceId,
                                             configB = b.configId, voiceB = b.voiceId,
                                             autoEmotion = autoEmotion,
-                                        ),
+                                        )
+                                    }
+                                    gen.generate(
+                                        project = project,
                                         sourceText = sourceText,
                                         llmConfig = st.llm,
                                         llmKey = llmKey,
@@ -470,17 +624,18 @@ private fun DialogueLineRow(line: DialogueLine, index: Int) {
     ) {
         Box(
             Modifier
-                .size(22.dp)
                 .background(
                     if (isA) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                    RoundedCornerShape(6.dp),
-                ),
+                    RoundedCornerShape(8.dp),
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 line.speaker,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimary,
+                maxLines = 1,
             )
         }
         Spacer(Modifier.width(8.dp))

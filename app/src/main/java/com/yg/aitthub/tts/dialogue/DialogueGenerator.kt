@@ -3,6 +3,7 @@ package com.yg.aitthub.tts.dialogue
 import com.yg.aitthub.data.model.DialogueLine
 import com.yg.aitthub.data.model.DialogueProgress
 import com.yg.aitthub.data.model.DialogueProject
+import com.yg.aitthub.data.model.DialogueSpeaker
 import com.yg.aitthub.data.model.LlmConfig
 import com.yg.aitthub.data.repo.ConfigRepository
 import com.yg.aitthub.tts.TtsEngine
@@ -97,10 +98,10 @@ class DialogueGenerator(
                     val raw = llm.chat(
                         cfg = llmConfig,
                         apiKey = llmKey,
-                        systemPrompt = SYSTEM_PROMPT,
+                        systemPrompt = buildSystemPrompt(project),
                         userPrompt = buildUserPrompt(chunk.text, isFirst = i == 0, isLast = chunk.isLast),
                     )
-                    val parsed = TextChunker.parseScript(raw)
+                    val parsed = TextChunker.parseScript(raw, speakerNames(project))
                     if (parsed.isEmpty()) {
                         throw TtsError.Parse("第 ${i + 1} 片没有解析出对话，模型返回：${raw.take(200)}")
                     }
@@ -115,20 +116,10 @@ class DialogueGenerator(
 
             if (allLines.isEmpty()) throw TtsError.Parse("没有生成任何对话内容")
 
-            // ---- 阶段 3：双音色合成 ----
-            val configA = repo.stateSnapshot().configs.firstOrNull { it.id == project.voiceAConfigId }
-                ?: throw TtsError.BadRequest("主持人 A 的 API 配置不存在")
-            val configB = repo.stateSnapshot().configs.firstOrNull { it.id == project.voiceBConfigId }
-                ?: throw TtsError.BadRequest("主持人 B 的 API 配置不存在")
-            val voiceA = repo.voicesFor(configA.id).firstOrNull { it.voiceId == project.voiceAVoiceId }
-                ?: throw TtsError.BadRequest("主持人 A 的音色不存在")
-            val voiceB = repo.voicesFor(configB.id).firstOrNull { it.voiceId == project.voiceBVoiceId }
-                ?: throw TtsError.BadRequest("主持人 B 的音色不存在")
-
-            val settingsA = repo.settingsFor(configA.id, voiceA.voiceId)
-            val settingsB = repo.settingsFor(configB.id, voiceB.voiceId)
-            val paramsA = engine.paramsOf(configA, voiceA, settingsA)
-            val paramsB = engine.paramsOf(configB, voiceB, settingsB)
+            // ---- 阶段 3：多音色合成 ----
+            // 每个说话人解析一次 (config, voice, params)，缓存起来复用
+            val resolved = resolveSpeakers(project)
+            if (resolved.isEmpty()) throw TtsError.BadRequest("没有可用的说话人音色配置")
 
             val audioSegments = mutableListOf<com.yg.aitthub.tts.core.TtsAudio>()
 
@@ -142,10 +133,17 @@ class DialogueGenerator(
                     detail = "${line.speaker}：${line.text.take(20)}…",
                 )
 
-                val isA = line.speaker == "A"
-                val cfg = if (isA) configA else configB
-                val voice = if (isA) voiceA else voiceB
-                val baseParams = if (isA) paramsA else paramsB
+                val speakerAudio = resolved[line.speaker]
+                    ?: run {
+                        // AI 生成了未知角色名：跳过该句，不中断整篇
+                        _progress.value = _progress.value.copy(
+                            detail = "未知角色「${line.speaker}」，已跳过",
+                        )
+                        return@forEachIndexed
+                    }
+                val cfg = speakerAudio.config
+                val voice = speakerAudio.voice
+                val baseParams = speakerAudio.params
 
                 // AI 选的情绪按厂商能力降级：
                 // 支持 emotion → 直接传；支持 instructions → 翻译成自然语言；都不支持 → 忽略
@@ -221,13 +219,13 @@ class DialogueGenerator(
      * 用于「先看看 AI 写的对话什么样」再决定要不要花钱合成。
      */
     suspend fun generateScriptOnly(
+        project: DialogueProject,
         sourceText: String,
-        chunkSize: Int,
         llmConfig: LlmConfig,
         llmKey: String,
     ): List<DialogueLine> {
         reset()
-        val chunks = TextChunker.split(sourceText, chunkSize)
+        val chunks = TextChunker.split(sourceText, project.chunkSize)
         if (chunks.isEmpty()) throw TtsError.BadRequest("文本为空")
 
         val all = mutableListOf<DialogueLine>()
@@ -237,10 +235,10 @@ class DialogueGenerator(
                 "生成对话脚本", i, chunks.size, "第 ${i + 1}/${chunks.size} 片",
             )
             val raw = llm.chat(
-                llmConfig, llmKey, SYSTEM_PROMPT,
+                llmConfig, llmKey, buildSystemPrompt(project),
                 buildUserPrompt(chunk.text, isFirst = i == 0, isLast = chunk.isLast),
             )
-            val parsed = TextChunker.parseScript(raw)
+            val parsed = TextChunker.parseScript(raw, speakerNames(project))
             all += parsed
             _script.value = all.toList()
         }
@@ -266,6 +264,90 @@ class DialogueGenerator(
     }
 
 
+
+
+    /** 单个说话人解析后的音色与参数 */
+    private data class SpeakerAudio(
+        val config: com.yg.aitthub.data.model.ApiConfig,
+        val voice: com.yg.aitthub.data.model.VoiceRecord,
+        val params: com.yg.aitthub.tts.core.TtsParams,
+    )
+
+    /**
+     * 解析项目的说话人：
+     * - 多人模式：按 project.speakers 逐个查 config/voice/params
+     * - 双人模式：A/B 两个音色
+     * 返回 Map<说话人名, SpeakerAudio>
+     */
+    private fun resolveSpeakers(project: DialogueProject): Map<String, SpeakerAudio> {
+        val snap = repo.stateSnapshot()
+        val result = mutableMapOf<String, SpeakerAudio>()
+
+        if (project.isMulti) {
+            for (sp in project.speakers) {
+                val cfg = snap.configs.firstOrNull { it.id == sp.configId } ?: continue
+                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == sp.voiceId } ?: continue
+                val settings = repo.settingsFor(cfg.id, voice.voiceId)
+                result[sp.name] = SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
+            }
+        } else {
+            // 旧双人模式
+            fun resolve(configId: String, voiceId: String): SpeakerAudio? {
+                val cfg = snap.configs.firstOrNull { it.id == configId } ?: return null
+                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == voiceId } ?: return null
+                val settings = repo.settingsFor(cfg.id, voice.voiceId)
+                return SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
+            }
+            resolve(project.voiceAConfigId, project.voiceAVoiceId)?.let { result["A"] = it }
+            resolve(project.voiceBConfigId, project.voiceBVoiceId)?.let { result["B"] = it }
+        }
+        return result
+    }
+
+    /** 说话人名称列表，用于解析脚本 */
+    private fun speakerNames(project: DialogueProject): List<String> {
+        return if (project.isMulti) {
+            project.speakers.map { it.name }
+        } else {
+            listOf("A", "B")
+        }
+    }
+
+    /**
+     * 动态构造 system prompt。
+     * 多人模式：注入用户填的角色名，旁白职责，其余交给 AI 按内容分配。
+     * 双人模式：用原来的固定提示词。
+     */
+    private fun buildSystemPrompt(project: DialogueProject): String {
+        if (!project.isMulti) return SYSTEM_PROMPT
+
+        val narrator = project.narrator()?.name ?: "旁白"
+        val roles = project.speakers.map { it.name }
+        val roleList = roles.joinToString("、") { "「$it」" }
+
+        return buildString {
+            appendLine("你是一位播客编剧。把用户给的文字材料改写成多人对话脚本。")
+            appendLine()
+            appendLine("可选说话人只有这些：$roleList")
+            appendLine()
+            appendLine("规则：")
+            appendLine("1. 只输出对话，每行以「说话人名: 」或「说话人名：[情绪] 」开头，不要旁白说明、标题、markdown 标记")
+            appendLine("2. 「$narrator」是旁白：负责叙述背景、场景过渡、小结升华，不参与角色对白")
+            appendLine("3. 其他说话人是角色：你根据内容自行决定谁开口、说什么、怎么说，不用用户预设人设")
+            appendLine("4. 每个角色都要有机会发言，但不必每片都出现全部角色")
+            appendLine("5. 口语化，像真人聊天，可以有「对」「嗯」「确实」这类语气词")
+            appendLine("6. 严格基于原文信息，不要编造原文没有的事实、数据、人名")
+            appendLine("7. 一段文字大约 6-16 轮对话，不要过长")
+            appendLine("8. 每句台词前用方括号标注情绪，从下列选一个：${Emotion.promptList()}")
+            appendLine()
+            appendLine("情绪标注规则：提问好奇→自然/惊讶，讲解陈述→自然/严肃，举例描述→开心/兴奋，转折警告→严肃，收尾安慰→温柔，紧张悬念→耳语。")
+            appendLine()
+            appendLine("输出示例：")
+            appendLine("$narrator: [自然] 今天我们聊聊一个有意思的话题。")
+            appendLine("${roles.firstOrNull { it != narrator } ?: "角色一"}: [惊讶] 等等，这是真的吗？")
+            appendLine("${roles.firstOrNull { it != narrator } ?: "角色一"}: [开心] 是的，而且比想象中更有趣。")
+        }
+    }
 
     /**
      * 对话播讲强制用 WAV/PCM。
@@ -373,6 +455,25 @@ B: [兴奋] 对，那时候光要穿过更厚的大气层，蓝光被散射光�
             voiceAVoiceId = voiceA,
             voiceBConfigId = configB,
             voiceBVoiceId = voiceB,
+            chunkSize = chunkSize,
+            autoEmotion = autoEmotion,
+        )
+
+        /**
+         * 创建多人对话项目：旁白 + N 个角色。
+         * 用户只提供名称和音色，AI 按内容分配台词。
+         */
+        fun newMultiProject(
+            title: String,
+            sourceText: String,
+            speakers: List<DialogueSpeaker>,
+            chunkSize: Int = 1800,
+            autoEmotion: Boolean = true,
+        ) = DialogueProject(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            sourceText = sourceText,
+            speakers = speakers,
             chunkSize = chunkSize,
             autoEmotion = autoEmotion,
         )
