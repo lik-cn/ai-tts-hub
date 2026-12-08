@@ -265,7 +265,6 @@ fun ParamsScreen(nav: NavController) {
                                     if (independentSpeed) speed else globalSpeed,
                                 ),
                                 onChange = { speed = it },
-                                enabled = independentSpeed,
                             )
                         } else {
                             NotSupported("该厂商无独立语速参数")

@@ -139,7 +139,7 @@ object AudioMixer {
                 }
             }
             // 防止削波
-            out[i] = sum.coerceIn(-32768.0, 32767.0).toShort()
+            out[i] = sum.coerceIn(-32768.0, 32767.0).toInt().toShort()
         }
         return out
     }
@@ -166,7 +166,7 @@ object AudioMixer {
         for (i in start until end) {
             val e = effect[i - start].toDouble() * effectGain.coerceIn(0f, 1f)
             val v = out[i].toDouble()
-            out[i] = (v + e).coerceIn(-32768.0, 32767.0).toShort()
+            out[i] = (v + e).coerceIn(-32768.0, 32767.0).toInt().toShort()
         }
         return out
     }
