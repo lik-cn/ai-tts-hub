@@ -65,5 +65,11 @@
                 android:value="local_http_tts_server" />
         </service>
 
+        <!-- 成品音频播放：mediaPlayback 类型，满足 Android 17 后台音频要求 -->
+        <service
+            android:name=".audio.ProductPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
     </application>
 </manifest>

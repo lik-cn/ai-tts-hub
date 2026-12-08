@@ -105,6 +105,11 @@ data class AppState(
     val rolePools: List<com.yg.aitthub.data.model.RolePool> = emptyList(),
     /** 音效库 */
     val soundEffects: List<com.yg.aitthub.data.model.SoundEffect> = emptyList(),
+    /** 成品音频库（长期保留的合成结果） */
+    val products: List<com.yg.aitthub.data.model.FinishedAudio> = emptyList(),
+    /** 成品播放器配置 */
+    val productPlayer: com.yg.aitthub.data.model.ProductPlayerConfig =
+        com.yg.aitthub.data.model.ProductPlayerConfig(),
     /** 当前选中的角色池 id（对话播讲用） */
     val selectedRolePoolId: String? = null,
     /** 音色使用状态（最近使用/收藏） */

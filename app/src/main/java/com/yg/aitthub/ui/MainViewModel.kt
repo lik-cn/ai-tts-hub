@@ -191,14 +191,41 @@ class MainViewModel(private val app: App) : ViewModel() {
                 val params = engine.paramsOf(config, voice, settings)
                 // 试听不走缓存，确保听到的是「当前参数的真实效果」
                 val audio = engine.synthesize(config, voice, params, text, useCache = false)
+                // 自动存为成品，供成品页长期保留与变速播放
+                app.products.save(
+                    audio = audio,
+                    text = text,
+                    source = "preview",
+                    providerId = config.providerId,
+                    voiceName = voice.name,
+                    durationMs = estimateWavDurationMs(audio.bytes),
+                )
                 onAudio(audio)
-                toast("合成成功 ${audio.bytes.size / 1024} KB")
+                toast("合成成功，已存入成品")
             } catch (e: TtsError) {
                 toast(e.message ?: "合成失败", true)
             } catch (e: Exception) {
                 toast("合成失败：${e.message}", true)
             } finally {
                 _previewBusy.value = false
+            }
+        }
+    }
+
+    private fun estimateWavDurationMs(bytes: ByteArray): Long =
+        com.yg.aitthub.audio.AudioMixer.wavDurationMs(bytes)
+
+    /** 保存对话播讲成品 */
+    fun saveDialogueProduct(audio: TtsAudio, text: String, voiceName: String) {
+        viewModelScope.launch {
+            runCatching {
+                app.products.save(
+                    audio = audio,
+                    text = text,
+                    source = "dialogue",
+                    voiceName = voiceName,
+                    durationMs = estimateWavDurationMs(audio.bytes),
+                )
             }
         }
     }

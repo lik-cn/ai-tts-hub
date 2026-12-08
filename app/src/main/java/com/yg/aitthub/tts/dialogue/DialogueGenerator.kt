@@ -209,6 +209,21 @@ class DialogueGenerator(
             joined = mixBackgroundMusic(joined) ?: joined
 
             _result.value = joined
+
+            // 自动存为成品：对话播出的是完整的一条，用户能在成品页长期保留、变速播放。
+            // 保存失败不能影响本次播讲结果，所以包在 runCatching 里。
+            runCatching {
+                val app = appContextForDecode.applicationContext as com.yg.aitthub.App
+                val voiceNames = allLines.map { it.speaker }.distinct().joinToString("、")
+                app.products.save(
+                    audio = com.yg.aitthub.tts.core.TtsAudio(joined, "audio/wav"),
+                    text = sourceText,
+                    source = "dialogue",
+                    voiceName = voiceNames,
+                    durationMs = com.yg.aitthub.audio.AudioMixer.wavDurationMs(joined),
+                )
+            }
+
             _progress.value = DialogueProgress(
                 stage = "完成",
                 current = allLines.size,

@@ -15,6 +15,10 @@ class App : Application() {
         private set
     lateinit var dialogue: com.yg.aitthub.tts.dialogue.DialogueGenerator
         private set
+    lateinit var products: com.yg.aitthub.data.repo.ProductRepository
+        private set
+    lateinit var productPlayer: com.yg.aitthub.audio.ProductPlayer
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -22,5 +26,7 @@ class App : Application() {
         cache = AudioCache(this)
         engine = TtsEngine(repo, cache)
         dialogue = com.yg.aitthub.tts.dialogue.DialogueGenerator(repo, engine, this)
+        products = com.yg.aitthub.data.repo.ProductRepository(this, repo)
+        productPlayer = com.yg.aitthub.audio.ProductPlayer(this, products)
     }
 }

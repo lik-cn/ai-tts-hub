@@ -312,6 +312,28 @@ class ConfigRepository(context: Context) {
         persist(_state.value.copy(soundEffects = _state.value.soundEffects.filterNot { it.id == id }))
     }
 
+    // ---------- 成品音频 ----------
+
+    suspend fun addProduct(p: com.yg.aitthub.data.model.FinishedAudio) {
+        persist(_state.value.copy(products = listOf(p) + _state.value.products))
+    }
+
+    suspend fun removeProduct(id: String) {
+        persist(_state.value.copy(products = _state.value.products.filterNot { it.id == id }))
+    }
+
+    suspend fun removeProducts(ids: Set<String>) {
+        persist(_state.value.copy(products = _state.value.products.filterNot { it.id in ids }))
+    }
+
+    suspend fun clearProducts() {
+        persist(_state.value.copy(products = emptyList()))
+    }
+
+    suspend fun saveProductPlayer(cfg: com.yg.aitthub.data.model.ProductPlayerConfig) {
+        persist(_state.value.copy(productPlayer = cfg))
+    }
+
     // ---------- 音色使用状态 ----------
 
     suspend fun markVoiceUsed(id: String) {

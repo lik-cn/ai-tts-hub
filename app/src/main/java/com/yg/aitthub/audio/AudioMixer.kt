@@ -382,6 +382,26 @@ object AudioMixer {
     fun resample(src: ShortArray, fromRate: Int, toRate: Int): ShortArray =
         resampleShorts(src, fromRate, toRate)
 
+    /** 估算 WAV 时长（毫秒），用于成品元数据 */
+    fun wavDurationMs(bytes: ByteArray): Long {
+        if (bytes.size < 44) return 0L
+        var off = 12
+        while (off + 8 <= bytes.size) {
+            val id = String(bytes, off, 4, Charsets.US_ASCII)
+            val size = le32(bytes, off + 4)
+            if (id == "data") {
+                val rate = le32(bytes, 24).takeIf { it > 0 } ?: TARGET_RATE
+                val ch = bytes[22].toInt() and 0xFF
+                val bits = bytes[34].toInt() and 0xFF
+                val bytesPerSec = rate * ch * (bits / 8)
+                return if (bytesPerSec > 0) size * 1000L / bytesPerSec else 0L
+            }
+            if (size <= 0) break
+            off += 8 + size + (size % 2)
+        }
+        return 0L
+    }
+
     private fun resampleShorts(src: ShortArray, fromRate: Int, toRate: Int): ShortArray {
         if (fromRate == toRate || fromRate <= 0) return src
         val outSize = (src.size.toLong() * toRate / fromRate).toInt()

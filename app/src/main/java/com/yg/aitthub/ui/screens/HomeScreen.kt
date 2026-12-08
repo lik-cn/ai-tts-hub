@@ -222,6 +222,13 @@ fun HomeScreen(nav: NavController) {
                             onClick = { nav.navigate("sounds") },
                         )
                         GlassRow(
+                            title = "成品库",
+                            subtitle = "${st.products.size} 条成品 · 调速 · 定时播放",
+                            leading = { IconBubble(Icons.Filled.LibraryMusic, GlowViolet) },
+                            trailing = { Chevron() },
+                            onClick = { nav.navigate("products") },
+                        )
+                        GlassRow(
                             title = "本地服务",
                             subtitle = "127.0.0.1:${st.server.port}",
                             leading = { IconBubble(Icons.Filled.WifiTethering, GlowBlue) },

@@ -224,6 +224,8 @@ fun AppRoot() {
             composable("bgm") { BgmScreen(nav) }
             composable("rolepools") { RolePoolScreen(nav) }
             composable("sounds") { SoundLibraryScreen(nav) }
+            composable("products") { com.yg.aitthub.ui.screens.ProductsScreen(nav) }
+            composable("product_player") { com.yg.aitthub.ui.screens.ProductPlayerScreen(nav) }
         }
     }
 }
