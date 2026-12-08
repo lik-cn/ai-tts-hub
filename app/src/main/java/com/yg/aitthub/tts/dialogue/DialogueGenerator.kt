@@ -359,6 +359,13 @@ class DialogueGenerator(
         }
     }
 
+    /** 单个说话人解析后的音色与参数 */
+    private data class SpeakerAudio(
+        val config: com.yg.aitthub.data.model.ApiConfig,
+        val voice: com.yg.aitthub.data.model.VoiceRecord,
+        val params: com.yg.aitthub.tts.core.TtsParams,
+    )
+
     /**
      * 解析项目的说话人：
      * - 多人模式：按 project.speakers 逐个查 config/voice/params
