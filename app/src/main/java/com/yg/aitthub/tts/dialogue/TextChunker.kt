@@ -128,10 +128,40 @@ object TextChunker {
         }
     }
 
-    /** 归一化：只保留文字与数字，用于宽松比对 */
+    /**
+     * 说话引导语：「老陈说：」「他问：」「林昭答道，」这类。
+     *
+     * 为什么不念它：引导语的作用是标记谁在说话，而配音里说话人已经由
+     * 不同音色承担，再念一遍「老陈说」是重复。
+     *
+     * 所以校验时两侧都要剥离它 ——
+     * AI 保留也好、去掉也好，都不该被判成改写原文。
+     *
+     * 正则刻意保守：必须是「引导动词 + 冒号/逗号 + 可选开引号」，
+     * 且主语不超过 8 个非标点字符。
+     * 这样「他说的话很有道理」不会被误伤（「说」后面没有冒号或引号）。
+     */
+    private val leadInRegex = Regex(
+        """[^。！？；\n“”"「」『』：:]{0,8}(?:说|问|道|答|喊|叫|嚷|回答|反问|笑道|答道|问道|说道|嘀咕|嘟囔|补充|解释|接着|又说)[：:]\s*[“"「『]?"""
+    )
+
+    /** 带逗号或直接接引号的引导语：他说，"…"  他答道，'…' */
+    private val leadInCommaRegex = Regex(
+        """[^。！？；\n“”"「」『』：:,，]{0,8}(?:说|问|道|答|喊|叫|嚷)[，,]\s*[“"「『]"""
+    )
+
+    /** 剥离引导语，用于比对与合成前的清理 */
+    fun stripLeadIns(s: String): String {
+        return s
+            .replace(leadInRegex, "")
+            .replace(leadInCommaRegex, "")
+    }
+
+    /** 归一化：剥引导语 → 只保留文字与数字，用于宽松比对 */
     private fun normalizeForCompare(s: String): String {
-        val sb = StringBuilder(s.length)
-        for (c in s) {
+        val stripped = stripLeadIns(s)
+        val sb = StringBuilder(stripped.length)
+        for (c in stripped) {
             if (c.isLetterOrDigit()) sb.append(c)
         }
         return sb.toString()

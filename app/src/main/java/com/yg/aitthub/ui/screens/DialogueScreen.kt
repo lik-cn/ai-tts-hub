@@ -703,9 +703,11 @@ private fun DialogueLineRow(line: DialogueLine, index: Int) {
                 }
                 Spacer(Modifier.height(4.dp))
             }
+            // 显示实际会念的内容：引导语在合成前会被擦掉，预览也照实显示
             Text(
-                line.text,
-                    style = MaterialTheme.typography.bodySmall,
+                com.yg.aitthub.tts.dialogue.TextChunker.stripLeadIns(line.text).trim()
+                    .ifEmpty { line.text },
+                style = MaterialTheme.typography.bodySmall,
             )
         }
     }

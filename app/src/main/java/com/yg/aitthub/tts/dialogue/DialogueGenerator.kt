@@ -178,8 +178,16 @@ class DialogueGenerator(
                 // 按厂商的参数名注入 wav，覆盖用户配置。
                 val wavParams = params.copy(extras = forceWavFormat(cfg.providerId, params.extras))
 
+                // 兜底擦除引导语：即使 AI 没按要求去掉「老陈说：」，
+                // 也不能真的念出来 —— 说话人已经由音色区分，再念是重复。
+                // 本来就是一整句只有引导语的情况，直接跳过不合成。
+                val speakText = TextChunker.stripLeadIns(line.text).trim()
+                if (speakText.isEmpty() || speakText == "：") {
+                    return@forEachIndexed
+                }
+
                 val audio = try {
-                    engine.synthesize(cfg, voice, wavParams, line.text, useCache = true)
+                    engine.synthesize(cfg, voice, wavParams, speakText, useCache = true)
                 } catch (e: TtsError) {
                     // 单句失败不中断整篇：跳过并记录
                     _progress.value = _progress.value.copy(
@@ -267,8 +275,9 @@ class DialogueGenerator(
                     appendLine("上一次你的输出改动了原文，这是不允许的。")
                     appendLine("差异：${lastError?.describe()}")
                     appendLine()
-                    appendLine("请重新处理。用词、语序必须与原文完全一致，")
-                    appendLine("只允许在句子之间切分、加说话人前缀与标记、去掉最外层引号，")
+                    appendLine("请重新处理。用词、语序必须与原文一致，")
+                    appendLine("允许做的只有：切分句子、加说话人前缀与标记、")
+                    appendLine("去掉最外层引号、去掉「某某说：」这类引导语。")
                     appendLine("绝对不能同义替换、增减词语、调整语序。")
                     appendLine()
                     appendLine("原文如下：")
@@ -327,9 +336,11 @@ class DialogueGenerator(
             appendLine("2. 严禁同义替换（例如把「很冷」写成「十分寒冷」），严禁增删任何词语")
             appendLine("3. 唯一允许的编辑：在句子之间切分、行首加「说话人: 」、")
             appendLine("   加情绪/音效标记、去掉句子最外层的引号")
-            appendLine("4. 「林昭说：」「老陈问：」「他说，」这类引导语必须原样保留，")
-            appendLine("   交给旁白念；引号内的对话内容交给对应角色")
-            appendLine("5. 把全部台词按顺序连起来，去掉说话人标记后，必须与原文完全相同")
+            appendLine("4. 「林昭说：」「老陈问：」「他说，」这类说话引导语一概去掉，不要念出来，")
+            appendLine("   也不要单独成行 —— 因为说话人已经由音色区分，再念一遍是重复。")
+            appendLine("   只保留引号内的对话内容，分配给对应角色")
+            appendLine("5. 把全部台词按顺序连起来，去掉说话人标记与引号后，")
+            appendLine("   必须与原文一致 —— 唯一允许少掉的就是第 4 条说的那些引导语")
             appendLine()
             appendLine("可选说话人：$roleList")
             appendLine()
@@ -352,10 +363,11 @@ class DialogueGenerator(
             }
             appendLine("输出示例 —— 原文是：那年冬天特别冷。老陈说：\"风太大了。\"")
             appendLine("$narrator: [自然] 那年冬天特别冷。")
-            appendLine("$narrator: [自然] 老陈说：")
             appendLine("$other: [严肃] 风太大了。")
             appendLine()
-            appendLine("注意：三行台词连起来是「那年冬天特别冷。老陈说：风太大了。」，与原文字字相同。")
+            appendLine("注意两点：")
+            appendLine("1. 引导语「老陈说：」被去掉了，没有念出来")
+            appendLine("2. 除引导语外，其余每个字都与原文相同，用词没有被替换")
         }
     }
 
