@@ -146,9 +146,13 @@ object AudioMixer {
 
     /**
      * 在指定位置插入音效并混合。
-     * @param voice 人声 PCM
-     * @param effect 音效 PCM
-     * @param offsetMs 音效插入位置（毫秒），可为负表示提前
+     *
+     * offsetMs > 0：音效在台词开始后 N 毫秒响起（与台词重叠）
+     * offsetMs = 0：音效与台词同时开始
+     * offsetMs < 0：音效先响 |N| 毫秒，人声整体后移 |N| 毫秒
+     *               —— 这才是真正的「提前」，用于「外面打雷了」这类引用已发生声音的场景
+     *
+     * @return 混合后的 PCM，长度可能比 voice 长（提前场景）
      */
     fun overlayAt(
         voice: ShortArray,
@@ -157,16 +161,38 @@ object AudioMixer {
         effectGain: Float = 0.5f,
     ): ShortArray {
         val samplesPerMs = TARGET_RATE / 1000
-        val offsetSamples = offsetMs * samplesPerMs
-        val start = maxOf(0, offsetSamples)
-        val end = minOf(voice.size, start + effect.size)
-        if (end <= start) return voice
 
+        if (offsetMs < 0) {
+            // 提前：音效从 0 开始，人声后移 |offsetMs|
+            val leadSamples = -offsetMs * samplesPerMs
+            val out = ShortArray(leadSamples + maxOf(voice.size, effect.size))
+            // 音效铺在前段
+            for (i in effect.indices) {
+                out[i] = (effect[i].toDouble() * effectGain.coerceIn(0f, 1f))
+                    .coerceIn(-32768.0, 32767.0).toInt().toShort()
+            }
+            // 人声后移叠加（如果音效还没结束，会重叠）
+            for (i in voice.indices) {
+                val pos = leadSamples + i
+                if (pos >= out.size) break
+                val e = if (pos < effect.size) {
+                    effect[pos].toDouble() * effectGain.coerceIn(0f, 1f)
+                } else 0.0
+                val v = voice[i].toDouble()
+                out[pos] = (v + e).coerceIn(-32768.0, 32767.0).toInt().toShort()
+            }
+            return out
+        }
+
+        // 同步或延后：音效从 offsetMs 处开始
+        val start = offsetMs * samplesPerMs
         val out = voice.copyOf()
-        for (i in start until end) {
-            val e = effect[i - start].toDouble() * effectGain.coerceIn(0f, 1f)
-            val v = out[i].toDouble()
-            out[i] = (v + e).coerceIn(-32768.0, 32767.0).toInt().toShort()
+        for (i in effect.indices) {
+            val pos = start + i
+            if (pos >= out.size) break
+            val e = effect[i].toDouble() * effectGain.coerceIn(0f, 1f)
+            val v = out[pos].toDouble()
+            out[pos] = (v + e).coerceIn(-32768.0, 32767.0).toInt().toShort()
         }
         return out
     }

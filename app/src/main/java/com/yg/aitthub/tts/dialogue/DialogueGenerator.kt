@@ -77,8 +77,9 @@ class DialogueGenerator(
     ): ByteArray {
         reset()
         try {
-            // 音效库名单，注入提示词让 AI 只能从中挑选
-            val soundEffectNames = repo.stateSnapshot().soundEffects.map { it.name }.distinct()
+            // 音效库，注入提示词让 AI 按分级规则挑选
+            val soundEffects = repo.stateSnapshot().soundEffects
+                .distinctBy { it.name }
 
             // ---- 阶段 1：切片 ----
             _progress.value = DialogueProgress("切分文本", 0, 0, "分析段落结构")
@@ -102,7 +103,7 @@ class DialogueGenerator(
                     val raw = llm.chat(
                         cfg = llmConfig,
                         apiKey = llmKey,
-                        systemPrompt = buildSystemPrompt(project, soundEffectNames),
+                        systemPrompt = buildSystemPrompt(project, soundEffects),
                         userPrompt = buildUserPrompt(chunk.text, isFirst = i == 0, isLast = chunk.isLast),
                     )
                     val parsed = TextChunker.parseScript(raw, speakerNames(project))
@@ -246,7 +247,7 @@ class DialogueGenerator(
                 "生成对话脚本", i, chunks.size, "第 ${i + 1}/${chunks.size} 片",
             )
             val raw = llm.chat(
-                llmConfig, llmKey, buildSystemPrompt(project, emptyList()),
+                llmConfig, llmKey, buildSystemPrompt(project, emptyList<com.yg.aitthub.data.model.SoundEffect>()),
                 buildUserPrompt(chunk.text, isFirst = i == 0, isLast = chunk.isLast),
             )
             val parsed = TextChunker.parseScript(raw, speakerNames(project))
@@ -329,7 +330,10 @@ class DialogueGenerator(
      * 多人模式：注入用户填的角色名，旁白职责，其余交给 AI 按内容分配。
      * 双人模式：用原来的固定提示词。
      */
-    private fun buildSystemPrompt(project: DialogueProject, soundEffectNames: List<String>): String {
+    private fun buildSystemPrompt(
+        project: DialogueProject,
+        soundEffects: List<com.yg.aitthub.data.model.SoundEffect>,
+    ): String {
         if (!project.isMulti) return SYSTEM_PROMPT
 
         val narrator = project.narrator()?.name ?: "旁白"
@@ -353,10 +357,9 @@ class DialogueGenerator(
             appendLine()
             appendLine("情绪标注规则：提问好奇→自然/惊讶，讲解陈述→自然/严肃，举例描述→开心/兴奋，转折警告→严肃，收尾安慰→温柔，紧张悬念→耳语。")
             appendLine()
-            if (soundEffectNames.isNotEmpty()) {
-                appendLine("9. 音效：当内容描述到某个声音时，用 [音效:名称] 标注；需要音效先响再说话时用 [音效:名称/提前]")
-                appendLine("   可用音效只有这些（必须原样使用，不要编造）：${soundEffectNames.take(60).joinToString("、")}")
-                appendLine("   时机规则：旁白描述场景声音→同步；角色提到已发生的声音（如「外面打雷了」）→提前")
+            if (soundEffects.isNotEmpty()) {
+                appendLine("9. 音效标注：")
+                append(SoundPromptBuilder.build(soundEffects))
             }
             appendLine()
             appendLine("输出示例：")
