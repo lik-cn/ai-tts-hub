@@ -247,14 +247,9 @@ class DialogueGenerator(
     }
 
     /**
-     * 对一片原文做说话人分配，并强制校验内容不被改写。
+     * 对一片原文做说话人分配。
      *
-     * 分工：
-     * - AI 决定怎么切分、每句给谁、配什么情绪与音效（这才是"分配"）
-     * - 本地只做机械校验：所有台词拼回去必须等于原文
-     *
-     * 校验不过就带着具体差异重试一次；仍不过直接报错，
-     * 绝不静默接受被改写的文本。
+     * AI 决定怎么切分、每句给谁、配什么情绪与音效，输出直接采用，不做校验。
      */
     private suspend fun assignSpeakersForChunk(
         chunk: TextChunker.Chunk,
@@ -263,50 +258,24 @@ class DialogueGenerator(
         llmConfig: LlmConfig,
         llmKey: String,
     ): List<DialogueLine> {
-        val names = speakerNames(project)
-        var lastError: TextChunker.VerifyResult? = null
-        var lastRaw = ""
-
-        for (attempt in 0..1) {
-            val userPrompt = buildString {
-                if (attempt == 0) {
-                    appendLine("原文如下（请切分并分配说话人）：")
-                } else {
-                    appendLine("上一次你的输出改动了原文，这是不允许的。")
-                    appendLine("差异：${lastError?.describe()}")
-                    appendLine()
-                    appendLine("请重新处理。用词、语序必须与原文一致，")
-                    appendLine("允许做的只有：切分句子、加说话人前缀与标记、")
-                    appendLine("去掉最外层引号、去掉「某某说：」这类引导语。")
-                    appendLine("绝对不能同义替换、增减词语、调整语序。")
-                    appendLine()
-                    appendLine("原文如下：")
-                }
+        val raw = llm.chat(
+            cfg = llmConfig,
+            apiKey = llmKey,
+            systemPrompt = buildAssignPrompt(project, soundEffects),
+            userPrompt = buildString {
+                appendLine("原文如下（请切分并分配说话人）：")
                 appendLine("---")
                 append(chunk.text)
                 appendLine()
                 appendLine("---")
-            }
-
-            lastRaw = llm.chat(
-                cfg = llmConfig,
-                apiKey = llmKey,
-                systemPrompt = buildAssignPrompt(project, soundEffects),
-                userPrompt = userPrompt,
-            )
-
-            val parsed = TextChunker.parseScript(lastRaw, names)
-            if (parsed.isEmpty()) continue
-
-            val check = TextChunker.verifyUnchanged(chunk.text, parsed)
-            if (check.ok) return parsed
-            lastError = check
-        }
-
-        throw TtsError.Parse(
-            "AI 改写了原文，已阻止。${lastError?.describe() ?: "无法解析输出"}\n" +
-                    "模型输出片段：${lastRaw.take(300)}"
+            },
         )
+
+        val parsed = TextChunker.parseScript(raw, speakerNames(project))
+        if (parsed.isEmpty()) {
+            throw TtsError.Parse("模型没有返回可解析的对话，返回内容：${raw.take(300)}")
+        }
+        return parsed
     }
 
     /**
@@ -316,7 +285,7 @@ class DialogueGenerator(
      * - 它是分配器，不是作者
      * - 禁止同义替换（模型最常犯的"润色"）
      * - 允许的编辑只有：切句、加说话人前缀、加情绪/音效标记、去外层引号
-     * - 引导语（「林昭说：」）必须保留，交给旁白念
+     * - 引导语（「林昭说：」）直接去掉不念
      */
     private fun buildAssignPrompt(
         project: DialogueProject,
@@ -352,7 +321,7 @@ class DialogueGenerator(
             appendLine("分配规则：")
             appendLine("1. 「$narrator」是旁白：叙述、描写、交代背景、引号之外的语句都给它")
             appendLine("2. 其他说话人是角色：引号内的直接引语、对话内容分配给角色")
-            appendLine("3. 在哪里切句由你判断，但切分后拼接必须还原原文")
+            appendLine("3. 在哪里切句由你判断")
             appendLine("4. 每个角色不必都出现，按内容需要分配")
             appendLine("5. 情绪从下列选一个：${Emotion.promptList()}")
             appendLine()

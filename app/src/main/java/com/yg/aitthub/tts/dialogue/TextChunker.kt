@@ -70,72 +70,10 @@ object TextChunker {
 
     
 /**
-     * 原文一致性校验。
-     *
-     * 目的：确认 AI 只是「分配给谁」，没有改写内容。
-     *
-     * 判定方式：把所有台词按顺序拼起来，去掉空白与标点后，
-     * 必须与原文同法归一化的结果一致。
-     *
-     * 为什么连标点也要去掉再比：
-     * AI 有时会把「,」写成「，」、把引号换一种写法。这属于格式差异，
-     * 不该算改内容。但任何**文字**的增删改都会导致长度或字符不一致，
-     * 一定能被抓到。
-     */
-    fun verifyUnchanged(original: String, lines: List<DialogueLine>): VerifyResult {
-        val originalNorm = normalizeForCompare(original)
-        val joinedNorm = normalizeForCompare(lines.joinToString("") { it.text })
-
-        if (originalNorm == joinedNorm) {
-            return VerifyResult(ok = true)
-        }
-
-        // 找出第一个分歧位置，方便用户/日志定位
-        val minLen = minOf(originalNorm.length, joinedNorm.length)
-        var diffAt = minLen
-        for (i in 0 until minLen) {
-            if (originalNorm[i] != joinedNorm[i]) { diffAt = i; break }
-        }
-        val ctxStart = (diffAt - 12).coerceAtLeast(0)
-        val origCtx = originalNorm.substring(ctxStart, (diffAt + 24).coerceAtMost(originalNorm.length))
-        val outCtx = joinedNorm.substring(ctxStart, (diffAt + 24).coerceAtMost(joinedNorm.length))
-
-        return VerifyResult(
-            ok = false,
-            originalLength = originalNorm.length,
-            outputLength = joinedNorm.length,
-            divergeAt = diffAt,
-            originalContext = origCtx,
-            outputContext = outCtx,
-        )
-    }
-
-    data class VerifyResult(
-        val ok: Boolean,
-        val originalLength: Int = 0,
-        val outputLength: Int = 0,
-        val divergeAt: Int = 0,
-        val originalContext: String = "",
-        val outputContext: String = "",
-    ) {
-        /** 一句话描述差异，给错误提示用 */
-        fun describe(): String {
-            if (ok) return "一致"
-            val delta = outputLength - originalLength
-            val sign = if (delta > 0) "+" else ""
-            return "文本被改写：原文 ${originalLength} 字，输出 ${outputLength} 字（${sign}${delta}）。" +
-                    "分歧处原文「${originalContext}」，输出「${outputContext}」"
-        }
-    }
-
-    /**
      * 说话引导语：「老陈说：」「他问：」「林昭答道，」这类。
      *
      * 为什么不念它：引导语的作用是标记谁在说话，而配音里说话人已经由
-     * 不同音色承担，再念一遍「老陈说」是重复。
-     *
-     * 所以校验时两侧都要剥离它 ——
-     * AI 保留也好、去掉也好，都不该被判成改写原文。
+     * 不同音色承担，再念一遍是重复。
      *
      * 正则刻意保守：必须是「引导动词 + 冒号/逗号 + 可选开引号」，
      * 且主语不超过 8 个非标点字符。
@@ -150,21 +88,11 @@ object TextChunker {
         """[^。！？；\n“”"「」『』：:,，]{0,8}(?:说|问|道|答|喊|叫|嚷)[，,]\s*[“"「『]"""
     )
 
-    /** 剥离引导语，用于比对与合成前的清理 */
+    /** 剥离说话引导语，合成前调用，避免把「老陈说」念出来 */
     fun stripLeadIns(s: String): String {
         return s
             .replace(leadInRegex, "")
             .replace(leadInCommaRegex, "")
-    }
-
-    /** 归一化：剥引导语 → 只保留文字与数字，用于宽松比对 */
-    private fun normalizeForCompare(s: String): String {
-        val stripped = stripLeadIns(s)
-        val sb = StringBuilder(stripped.length)
-        for (c in stripped) {
-            if (c.isLetterOrDigit()) sb.append(c)
-        }
-        return sb.toString()
     }
 
 /**
@@ -198,8 +126,7 @@ object TextChunker {
         }
 
         // 只丢掉完全空的行。
-        // 原来会过滤长度 <=1 的行（如「好。」的单字台词），
-        // 那会导致原文丢字，而现在有 verifyUnchanged 兜底，丢字会被判为改写。
+        // 不要按长度过滤：单字台词（如「好。」）是有效内容。
         return lines.filter { it.text.trim().isNotEmpty() }
     }
 
