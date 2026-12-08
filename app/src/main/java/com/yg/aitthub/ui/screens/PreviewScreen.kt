@@ -79,7 +79,9 @@ fun PreviewScreen(nav: NavController) {
     val app = ctx.applicationContext as com.yg.aitthub.App
 
     val player = remember { PreviewPlayer(ctx.cacheDir) }
-    var playing by remember { mutableStateOf(false) }
+    // 直接观察播放器内部状态，避免「界面变量」和「播放器实际状态」两套真相
+    val playing by player.isPlayingFlow.collectAsStateWithLifecycle()
+    val preparing by player.isPreparingFlow.collectAsStateWithLifecycle()
     var hasAudio by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
@@ -208,8 +210,9 @@ fun PreviewScreen(nav: NavController) {
                                             return@Button
                                         }
                                         vm.preview(config, voice, settings(), text) { audio ->
-                                            player.play(audio) { playing = false }
-                                            playing = true
+                                            // playing 由 PreviewPlayer 的 StateFlow 驱动，
+                                            // 这里不再手动维护，避免「界面状态」与「播放器状态」两套真相
+                                            player.play(audio) { hasAudio = false }
                                             hasAudio = true
                                         }
                                     },
@@ -233,26 +236,30 @@ fun PreviewScreen(nav: NavController) {
 
                                 FilledTonalIconButton(
                                     onClick = {
-                                        if (playing) {
-                                            player.pause(); playing = false
-                                        } else if (hasAudio) {
-                                            player.resume(); playing = true
-                                        }
+                                        if (playing) player.pause()
+                                        else if (hasAudio) player.resume()
                                     },
-                                    enabled = hasAudio,
+                                    // 准备中不允许点，否则 resume 打在未 prepared 的实例上
+                                    enabled = hasAudio && !preparing,
                                     shape = CircleShape,
                                 ) {
-                                    Icon(
-                                        if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                        "暂停/继续",
-                                        Modifier.size(18.dp),
-                                    )
+                                    if (preparing) {
+                                        CircularProgressIndicator(
+                                            Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                            "暂停/继续",
+                                            Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
 
                                 FilledTonalIconButton(
                                     onClick = {
                                         player.stop()
-                                        playing = false
                                         hasAudio = false   // 释放后禁止再 resume，否则崩溃
                                     },
                                     enabled = hasAudio,

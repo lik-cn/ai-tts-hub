@@ -83,7 +83,8 @@ fun DialogueScreen(nav: NavController) {
     val result by gen.result.collectAsStateWithLifecycle()
 
     val player = remember { PreviewPlayer(ctx.cacheDir) }
-    var playing by remember { mutableStateOf(false) }
+    // 播放状态直接来自播放器，避免两套真相
+    val playing by player.isPlayingFlow.collectAsStateWithLifecycle()
     var paused by remember { mutableStateOf(false) }
     var hasAudio by remember { mutableStateOf(false) }
 
@@ -531,10 +532,10 @@ fun DialogueScreen(nav: NavController) {
                                 onClick = {
                                     val audio = result ?: return@BlackPill
                                     if (playing) {
-                                        player.pause(); playing = false; paused = true
-                                    } else if (paused && !player.isPlaying) {
+                                        player.pause(); paused = true
+                                    } else if (paused) {
                                         // 暂停后继续，从当前位置播
-                                        player.resume(); playing = true; paused = false
+                                        player.resume(); paused = false
                                     } else {
                                         // 注意：背景音乐已经在合成阶段混进这条音频（DialogueGenerator
                                         // 的 mixBackgroundMusic），这里绝不能再起一个实时播放器，
@@ -543,9 +544,8 @@ fun DialogueScreen(nav: NavController) {
                                             player.play(
                                                 com.yg.aitthub.tts.core.TtsAudio(audio, "audio/wav")
                                             ) {
-                                                playing = false
+                                                paused = false
                                             }
-                                            playing = true
                                             paused = false
                                         }
                                     }
@@ -553,7 +553,7 @@ fun DialogueScreen(nav: NavController) {
                                 modifier = Modifier.weight(1f),
                             )
                             IconButton(onClick = {
-                                player.stop(); playing = false; paused = false
+                                player.stop(); paused = false
                             }) {
                                 Icon(Icons.Filled.Stop, "停止")
                             }

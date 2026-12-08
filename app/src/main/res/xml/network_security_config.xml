@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    网络安全配置。
+
+    为什么要有这个文件：
+    Android 17 起 usesCleartextTraffic 属性进入弃用流程，官方要求改用
+    网络安全配置文件来声明明文策略。这里把策略显式化，行为与原来一致，
+    但不再依赖被弃用的属性。
+
+    为什么仍然全局允许明文：
+    本应用是「API 管理器」，baseUrl 由用户自己填。用户完全可能配一个
+    自建的中转/代理地址，比如 http://192.168.1.5:8080 或某个内网域名。
+    这类地址无法在编译期枚举 —— network-security-config 的 domain 是
+    精确主机名匹配，不支持 IP 网段通配，所以写死几个网段是无效的，
+    反而会让用户配了却连不上且毫无提示。
+
+    已知需要明文的具体场景：
+    - 本地 TTS 服务：127.0.0.1:端口（Legado 等阅读软件回连）
+    - MultiTTS 转发器：127.0.0.1:8774
+    - 用户自建的内网/公网 HTTP 中转
+
+    安全上的取舍：本应用不加载任意外部页面、不执行远端代码，
+    明文只承载「用户自己填的 TTS 接口」，不涉及账号密码传输。
+    真正的密钥走 EncryptedSharedPreferences，不上网。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
