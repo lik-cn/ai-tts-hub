@@ -3,6 +3,7 @@ package com.yg.aitthub.tts.dialogue
 import com.yg.aitthub.data.model.DialogueLine
 import com.yg.aitthub.data.model.DialogueProgress
 import com.yg.aitthub.data.model.DialogueProject
+import com.yg.aitthub.data.model.DialogueSpeaker
 import com.yg.aitthub.data.model.LlmConfig
 import com.yg.aitthub.data.repo.ConfigRepository
 import com.yg.aitthub.tts.TtsEngine
@@ -15,6 +16,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.UUID
 
 /**
  * 对话播讲编排器。
@@ -236,15 +238,15 @@ class DialogueGenerator(
         }
     }
 
-    
     /**
-     * 对一片原文做「说话人分配」，并强制校验内容不被改写。
+     * 对一片原文做说话人分配，并强制校验内容不被改写。
      *
      * 分工：
-     * - AI 负责怎么切分、每句给谁、配什么情绪与音效（这才是"分配"）
-     * - 本地只做机械校验：所有台词拼回去必须等于原文，一个字都不能变
+     * - AI 决定怎么切分、每句给谁、配什么情绪与音效（这才是"分配"）
+     * - 本地只做机械校验：所有台词拼回去必须等于原文
      *
-     * 校验不过就带着差异重试一次；仍不过则直接报错，绝不静默接受被改写的文本。
+     * 校验不过就带着具体差异重试一次；仍不过直接报错，
+     * 绝不静默接受被改写的文本。
      */
     private suspend fun assignSpeakersForChunk(
         chunk: TextChunker.Chunk,
@@ -257,17 +259,16 @@ class DialogueGenerator(
         var lastError: TextChunker.VerifyResult? = null
         var lastRaw = ""
 
-        // 最多两次：第一次正常，第二次把差异喂回去让它修正
         for (attempt in 0..1) {
             val userPrompt = buildString {
                 if (attempt == 0) {
                     appendLine("原文如下（请切分并分配说话人）：")
                 } else {
-                    appendLine("上一次你的输出改动了原文内容，这是不允许的。")
+                    appendLine("上一次你的输出改动了原文，这是不允许的。")
                     appendLine("差异：${lastError?.describe()}")
                     appendLine()
-                    appendLine("请重新处理。要求：每一个字的用词、顺序必须与原文完全一致，")
-                    appendLine("只允许在句子之间切分，允许去掉说话人标记与外层引号，")
+                    appendLine("请重新处理。用词、语序必须与原文完全一致，")
+                    appendLine("只允许在句子之间切分、加说话人前缀与标记、去掉最外层引号，")
                     appendLine("绝对不能同义替换、增减词语、调整语序。")
                     appendLine()
                     appendLine("原文如下：")
@@ -290,11 +291,9 @@ class DialogueGenerator(
 
             val check = TextChunker.verifyUnchanged(chunk.text, parsed)
             if (check.ok) return parsed
-
             lastError = check
         }
 
-        // 两轮都没通过：抛错并把差异摆出来，让用户看到到底改了什么
         throw TtsError.Parse(
             "AI 改写了原文，已阻止。${lastError?.describe() ?: "无法解析输出"}\n" +
                     "模型输出片段：${lastRaw.take(300)}"
@@ -304,10 +303,11 @@ class DialogueGenerator(
     /**
      * 分配模式的 system prompt。
      *
-     * 关键措辞：
-     * - 明确它只做「切分 + 分配」，不是作者
-     * - 明确禁止同义替换（这是模型最常犯的"润色"）
-     * - 允许的编辑只有：切句、加说话人前缀、加情绪/音效标记、去掉外层引号
+     * 措辞要点：
+     * - 它是分配器，不是作者
+     * - 禁止同义替换（模型最常犯的"润色"）
+     * - 允许的编辑只有：切句、加说话人前缀、加情绪/音效标记、去外层引号
+     * - 引导语（「林昭说：」）必须保留，交给旁白念
      */
     private fun buildAssignPrompt(
         project: DialogueProject,
@@ -316,33 +316,32 @@ class DialogueGenerator(
         val narrator = project.narrator()?.name ?: "旁白"
         val roles = project.speakers.map { it.name }
         val roleList = roles.joinToString("、") { "「$it」" }
+        val other = roles.firstOrNull { it != narrator } ?: "角色一"
 
         return buildString {
             appendLine("你是朗读脚本的「说话人分配器」，职责是把原文切分并分配给不同说话人。")
             appendLine("你不是作者，不允许创作、润色、改写。")
             appendLine()
             appendLine("【硬性约束：原文一个字都不能改】")
-            appendLine("1. 你必须逐字照抄原文，用词、语序、标点都要保持原样")
-            appendLine("2. 严禁同义替换（例如把「很冷」写成「十分寒冷」）、严禁增删任何词语")
-            appendLine("3. 唯一允许的编辑是：在句子之间切分、在行首加「说话人: 」、")
-            appendLine("   在说话人后面加情绪/音效标记、去掉句子最外层的引号")
+            appendLine("1. 必须逐字照抄原文，用词、语序、标点保持原样")
+            appendLine("2. 严禁同义替换（例如把「很冷」写成「十分寒冷」），严禁增删任何词语")
+            appendLine("3. 唯一允许的编辑：在句子之间切分、行首加「说话人: 」、")
+            appendLine("   加情绪/音效标记、去掉句子最外层的引号")
             appendLine("4. 「林昭说：」「老陈问：」「他说，」这类引导语必须原样保留，")
-            appendLine("   不要删掉它们 —— 把引导语连同后面的引号交给旁白念，")
-            appendLine("   引号内的对话内容交给对应角色")
-            appendLine("5. 把所有台词按顺序连起来，去掉说话人标记与标记符号后，")
-            appendLine("   必须与原文完全相同（一个字都不能少，也不能多）")
+            appendLine("   交给旁白念；引号内的对话内容交给对应角色")
+            appendLine("5. 把全部台词按顺序连起来，去掉说话人标记后，必须与原文完全相同")
             appendLine()
             appendLine("可选说话人：$roleList")
             appendLine()
-            appendLine("输出格式：每行一条")
+            appendLine("输出格式（每行一条）：")
             appendLine("  说话人: 原文内容")
             appendLine("  说话人: [情绪] 原文内容")
             appendLine("  说话人: [情绪][音效:名字] 原文内容")
             appendLine()
             appendLine("分配规则：")
-            appendLine("1. 「$narrator」是旁白：叙述、描写、交代背景、引号之外的叙述性语句都给它")
+            appendLine("1. 「$narrator」是旁白：叙述、描写、交代背景、引号之外的语句都给它")
             appendLine("2. 其他说话人是角色：引号内的直接引语、对话内容分配给角色")
-            appendLine("3. 你可以自行决定在哪里切句，但切分后的文本拼接起来必须还原原文")
+            appendLine("3. 在哪里切句由你判断，但切分后拼接必须还原原文")
             appendLine("4. 每个角色不必都出现，按内容需要分配")
             appendLine("5. 情绪从下列选一个：${Emotion.promptList()}")
             appendLine()
@@ -351,14 +350,52 @@ class DialogueGenerator(
                 append(SoundPromptBuilder.build(soundEffects))
                 appendLine()
             }
-            val other = roles.firstOrNull { it != narrator } ?: "角色一"
             appendLine("输出示例 —— 原文是：那年冬天特别冷。老陈说：\"风太大了。\"")
             appendLine("$narrator: [自然] 那年冬天特别冷。")
             appendLine("$narrator: [自然] 老陈说：")
             appendLine("$other: [严肃] 风太大了。")
             appendLine()
-            appendLine("注意：把三行台词连起来是「那年冬天特别冷。老陈说：风太大了。」，")
-            appendLine("与原文字字相同。引导语「老陈说：」保留了，只是交给了旁白。")
+            appendLine("注意：三行台词连起来是「那年冬天特别冷。老陈说：风太大了。」，与原文字字相同。")
+        }
+    }
+
+    /**
+     * 解析项目的说话人：
+     * - 多人模式：按 project.speakers 逐个查 config/voice/params
+     * - 双人模式：A/B 两个音色
+     * 返回 Map<说话人名, SpeakerAudio>
+     */
+    private fun resolveSpeakers(project: DialogueProject): Map<String, SpeakerAudio> {
+        val snap = repo.stateSnapshot()
+        val result = mutableMapOf<String, SpeakerAudio>()
+
+        if (project.isMulti) {
+            for (sp in project.speakers) {
+                val cfg = snap.configs.firstOrNull { it.id == sp.configId } ?: continue
+                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == sp.voiceId } ?: continue
+                val settings = repo.settingsFor(cfg.id, voice.voiceId)
+                result[sp.name] = SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
+            }
+        } else {
+            // 旧双人模式
+            fun resolve(configId: String, voiceId: String): SpeakerAudio? {
+                val cfg = snap.configs.firstOrNull { it.id == configId } ?: return null
+                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == voiceId } ?: return null
+                val settings = repo.settingsFor(cfg.id, voice.voiceId)
+                return SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
+            }
+            resolve(project.voiceAConfigId, project.voiceAVoiceId)?.let { result["A"] = it }
+            resolve(project.voiceBConfigId, project.voiceBVoiceId)?.let { result["B"] = it }
+        }
+        return result
+    }
+
+    /** 说话人名称列表，用于解析脚本 */
+    private fun speakerNames(project: DialogueProject): List<String> {
+        return if (project.isMulti) {
+            project.speakers.map { it.name }
+        } else {
+            listOf("A", "B")
         }
     }
 
@@ -498,4 +535,43 @@ class DialogueGenerator(
         Emotion.WHISPER -> "用接近耳语的轻声"
     }
 
+    companion object {
+        fun newProject(
+            title: String,
+            sourceText: String,
+            configA: String, voiceA: String,
+            configB: String, voiceB: String,
+            chunkSize: Int = 1800,
+            autoEmotion: Boolean = true,
+        ) = DialogueProject(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            sourceText = sourceText,
+            voiceAConfigId = configA,
+            voiceAVoiceId = voiceA,
+            voiceBConfigId = configB,
+            voiceBVoiceId = voiceB,
+            chunkSize = chunkSize,
+            autoEmotion = autoEmotion,
+        )
+
+        /**
+         * 创建多人对话项目：旁白 + N 个角色。
+         * 用户只提供名称和音色，AI 按内容分配台词。
+         */
+        fun newMultiProject(
+            title: String,
+            sourceText: String,
+            speakers: List<DialogueSpeaker>,
+            chunkSize: Int = 1800,
+            autoEmotion: Boolean = true,
+        ) = DialogueProject(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            sourceText = sourceText,
+            speakers = speakers,
+            chunkSize = chunkSize,
+            autoEmotion = autoEmotion,
+        )
+    }
 }
