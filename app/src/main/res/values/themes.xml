@@ -1,4 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.AiTtsHub" parent="android:Theme.Material.Light.NoActionBar" />
+    <!--
+        启动主题。
+        HIG：应用启动时不应该闪一下白/黑再进入界面 —— 那会让「响应」这件事失败。
+        这里用系统栏透明 + 与 Compose 画布同色的底，做到无感过渡。
+    -->
+    <style name="Theme.AiTtsHub" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Android 15+ 强制 edge-to-edge，显式声明避免被兼容逻辑接管 -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <!-- 浅色画布：系统栏图标用深色 -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+
+    <!-- 深色模式：系统栏图标改浅色，避免白图标压在白底上看不见 -->
+    <style name="Theme.AiTtsHub.Night" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/splash_bg_dark</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
 </resources>

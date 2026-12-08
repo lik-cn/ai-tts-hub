@@ -57,12 +57,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.server.TtsServerService
+import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassPanel
-import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StatusDot
 import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.StaggerIn
-import com.yg.aitthub.ui.components.UnsupportedNote
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.MonoStyle
 
@@ -215,6 +214,64 @@ fun ServerScreen(nav: NavController) {
                         singleLine = true,
                         enabled = !running,
                     )
+                }
+            }
+
+            // ---- 后台保活 ----
+            // ColorOS 对后台有第二层管控：即便前台服务在跑，
+            // 没允许自启动 / 没忽略电池优化，锁屏后依然会被掐。
+            item {
+                StaggerIn(2) {
+                    val ignoringBattery = remember {
+                        com.yg.aitthub.util.KeepAlive.isIgnoringBatteryOptimizations(ctx)
+                    }
+                    var batteryGranted by remember { mutableStateOf(ignoringBattery) }
+
+                    if (!batteryGranted) {
+                        GlassPanel(padding = 18, corner = 22) {
+                            Text(
+                                "让服务在后台活下来",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                if (com.yg.aitthub.util.KeepAlive.isColorOs()) {
+                                    "ColorOS 会在锁屏后清理未授权的后台。允许忽略电池优化并打开自启动，服务才不会断。"
+                                } else {
+                                    "允许忽略电池优化，避免锁屏后服务被系统回收。"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GhostPill(
+                                    text = "忽略电池优化",
+                                    onClick = {
+                                        if (!com.yg.aitthub.util.KeepAlive
+                                                .requestIgnoreBatteryOptimizations(ctx)
+                                        ) {
+                                            // 已授权或系统不支持时，兜底跳应用详情
+                                            com.yg.aitthub.util.KeepAlive.openAppDetails(ctx)
+                                        }
+                                        batteryGranted = com.yg.aitthub.util.KeepAlive
+                                            .isIgnoringBatteryOptimizations(ctx)
+                                    },
+                                )
+                                GhostPill(
+                                    text = "自启动管理",
+                                    onClick = {
+                                        if (!com.yg.aitthub.util.KeepAlive
+                                                .openAutoStartSettings(ctx)
+                                        ) {
+                                            com.yg.aitthub.util.KeepAlive.openAppDetails(ctx)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

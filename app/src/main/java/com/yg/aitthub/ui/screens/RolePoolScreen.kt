@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,7 +37,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,16 +45,12 @@ import androidx.navigation.NavController
 import com.yg.aitthub.data.model.PoolRole
 import com.yg.aitthub.data.model.RolePool
 import com.yg.aitthub.data.model.VoiceRecord
-import com.yg.aitthub.ui.components.BlackPill
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
-import com.yg.aitthub.ui.components.GlassRow
-import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
-import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowViolet
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -84,7 +78,7 @@ fun RolePoolScreen(nav: NavController) {
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 100.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {

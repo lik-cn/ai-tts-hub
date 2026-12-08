@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -47,14 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.data.model.SoundEffect
-import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.GlowCyan
-import com.yg.aitthub.ui.theme.GlowViolet
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -177,7 +174,7 @@ fun SoundLibraryScreen(nav: NavController) {
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 100.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {

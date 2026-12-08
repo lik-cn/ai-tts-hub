@@ -23,6 +23,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yg.aitthub.App
+import com.yg.aitthub.data.model.ApiConfig
+import com.yg.aitthub.data.model.VoiceRecord
+import com.yg.aitthub.data.model.VoiceSettings
 
 /** 统一取 ViewModel（单例，跨页面共享状态）。 */
 @Composable
@@ -73,3 +76,53 @@ fun EmptyState(text: String, hint: String? = null) {
 /** 记住一个 SnackbarHostState（页面内使用）。 */
 @Composable
 fun rememberSnackbar(): SnackbarHostState = remember { SnackbarHostState() }
+
+/**
+ * 当前生效的「配置 + 音色 + 参数」三元组。
+ *
+ * 抽取理由：
+ * 1. 首页/音色页/参数页/试听页各自抄了一遍同样的三级 fallback 逻辑，
+ *    其中任意一处写错就会出现「有配置却没音色」的悬空状态。
+ * 2. 原实现每次都 `st.voices.firstOrNull { ... }` 线性扫描近 2000 条，
+ *    而且发生在每次重组里。这里改用仓库索引，O(1)。
+ */
+data class ActiveContext(
+    val config: ApiConfig?,
+    val voice: VoiceRecord?,
+    val settings: VoiceSettings?,
+) {
+    val ready: Boolean get() = config != null && voice != null
+}
+
+/**
+ * 解析当前选择。
+ *
+ * fallback 顺序（顺序本身是产品决策，必须统一）：
+ * 1. active 里记录的 config，找不到就用第一个配置
+ * 2. active 里记录的 voice，找不到就用该配置下第一个音色
+ * 3. 该音色上次保存的参数
+ */
+@Composable
+fun rememberActiveContext(): ActiveContext {
+    val vm = rememberMainViewModel()
+    val st by vm.state.collectAsStateWithLifecycle()
+    val app = LocalContext.current.applicationContext as App
+
+    // 刻意不用 remember：
+    // 若以 st.voices 作 key，Compose 会用 List.equals 做 1978 条记录的深比较，
+    // 每次重组都比原来那次线性扫描还贵。而这三个查询走的是仓库索引，全是 O(1)，
+    // 直接算反而更快、也不会有缓存失效问题。
+    val config = st.configs.firstOrNull { it.id == st.active.configId }
+        ?: st.configs.firstOrNull()
+
+    val voice = config?.let { cfg ->
+        st.active.voiceId?.let { app.repo.voiceOf(cfg.id, it) }
+            ?: app.repo.voicesFor(cfg.id).firstOrNull()
+    }
+
+    val settings = if (config != null && voice != null) {
+        app.repo.settingsFor(config.id, voice.voiceId)
+    } else null
+
+    return ActiveContext(config, voice, settings)
+}

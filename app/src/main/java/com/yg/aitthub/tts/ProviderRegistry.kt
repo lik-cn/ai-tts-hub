@@ -20,10 +20,13 @@ object ProviderRegistry {
         MultiTtsProvider(),
     )
 
+    /** O(1) 查表：byId 在合成热路径上被反复调用，不能线性扫 */
+    private val index: Map<String, TtsProvider> = all.associateBy { it.id }
+
     fun list(): List<TtsProvider> = all
 
-    fun byId(id: String): TtsProvider? = all.firstOrNull { it.id == id }
+    fun byId(id: String): TtsProvider? = index[id]
 
     fun require(id: String): TtsProvider =
-        byId(id) ?: throw IllegalArgumentException("未知厂商：$id")
+        index[id] ?: throw IllegalArgumentException("未知厂商：$id")
 }

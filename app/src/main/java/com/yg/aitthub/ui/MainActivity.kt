@@ -7,51 +7,55 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -60,24 +64,26 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.yg.aitthub.ui.screens.ApiEditScreen
-import com.yg.aitthub.ui.screens.BgmScreen
-import com.yg.aitthub.ui.screens.RolePoolScreen
-import com.yg.aitthub.ui.screens.SoundLibraryScreen
 import com.yg.aitthub.ui.screens.ApiListScreen
+import com.yg.aitthub.ui.screens.BgmScreen
+import com.yg.aitthub.ui.screens.DialogueScreen
 import com.yg.aitthub.ui.screens.HomeScreen
+import com.yg.aitthub.ui.screens.LlmSettingsScreen
 import com.yg.aitthub.ui.screens.ParamsScreen
 import com.yg.aitthub.ui.screens.PreviewScreen
+import com.yg.aitthub.ui.screens.RolePoolScreen
 import com.yg.aitthub.ui.screens.ServerScreen
-import com.yg.aitthub.ui.screens.DialogueScreen
-import com.yg.aitthub.ui.screens.LlmSettingsScreen
 import com.yg.aitthub.ui.screens.SettingsScreen
+import com.yg.aitthub.ui.screens.SoundLibraryScreen
 import com.yg.aitthub.ui.screens.VoiceScreen
 import com.yg.aitthub.ui.theme.AiTtsHubTheme
+import com.yg.aitthub.ui.theme.LocalReduceMotion
 import com.yg.aitthub.ui.theme.Motion
+import com.yg.aitthub.ui.theme.SpecularTop
 
 /**
  * 入口 Activity。
- * 通知权限只在 T+ 请求；拒绝不影响主流程（服务仍可运行，只是通知不可见）。
+ * 通知权限只在 T+ 请求；拒绝不影响主流程。
  */
 class MainActivity : ComponentActivity() {
 
@@ -94,24 +100,28 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            AiTtsHubTheme {
+            val dark = androidx.compose.foundation.isSystemInDarkTheme()
+            // 系统栏图标必须跟着主题走：
+            // 深色画布上放深色图标 = 完全看不见，这是 ColorOS 上最容易被忽略的可用性坑。
+            LaunchedEffect(dark) {
+                androidx.core.view.WindowCompat
+                    .getInsetsController(window, window.decorView)
+                    .apply {
+                        isAppearanceLightStatusBars = !dark
+                        isAppearanceLightNavigationBars = !dark
+                    }
+            }
+            AiTtsHubTheme(darkTheme = dark) {
                 AppRoot()
             }
         }
     }
 }
 
-
 /**
  * Tab 页统一导航逻辑。
  *
- * 首页卡片与底栏必须用同一套逻辑，否则返回栈状态不一致：
- * 从首页卡片进入 api 页后，底栏的「首页」点不回去。
- *
- * popUpTo(startDestination) + launchSingleTop + restoreState：
- * - 保证栈里始终只有 home + 当前 tab
- * - 从任意 tab 点 home 都能回到首页
- * - 切 tab 时保留各自状态
+ * 首页卡片与底栏必须用同一套逻辑，否则返回栈状态不一致。
  */
 fun androidx.navigation.NavController.navigateTab(route: String) {
     navigate(route) {
@@ -137,45 +147,44 @@ fun AppRoot() {
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val showBar = tabs.any { it.route == currentRoute }
+    val reduce = LocalReduceMotion.current
 
     val snackbar = remember { SnackbarHostState() }
     val vm = rememberMainViewModel()
     MessageHost(vm, snackbar)
 
+    // Android 16（ColorOS 17）默认开启预测性返回。
+    // 用户从非 Tab 页做返回手势时，如果栈里只剩 home，会直接退出应用 ——
+    // 在「参数」「试听」这类深层页面上，这是很突然的体验。
+    // 这里接管：栈深 > 1 就回上一页，等于 1 才交给系统退出。
+    androidx.activity.compose.BackHandler(enabled = !showBar) {
+        if (!nav.popBackStack()) {
+            nav.navigateTab("home")
+        }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (showBar) {
-                // 悬浮玻璃胶囊底栏
-                Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            // 底栏用 AnimatedVisibility 做进场：从下方滑入 + 淡入
+            // 页面切换时不重建，所以不会每次都播
+            AnimatedVisibility(
+                visible = showBar,
+                enter = if (reduce) {
+                    fadeIn(tween(160))
+                } else {
+                    fadeIn(tween(260, easing = Motion.EaseOut)) +
+                            slideInVertically(tween(260, easing = Motion.EaseOut)) { it / 3 }
+                },
+                exit = fadeOut(tween(140)) +
+                        slideOutVertically(tween(140)) { it / 4 },
             ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(9999.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-                        .border(
-                            BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
-                            RoundedCornerShape(9999.dp),
-                        )
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    tabs.forEach { tab ->
-                        val selected =
-                            backStack?.destination?.hierarchy?.any { it.route == tab.route } == true
-                        TabButton(
-                            tab = tab,
-                            selected = selected,
-                            onClick = { nav.navigateTab(tab.route) },
-                        )
-                    }
-                }
-                }
+                LiquidTabBar(
+                    tabs = tabs,
+                    currentRoute = currentRoute,
+                    backStack = backStack,
+                    onSelect = { nav.navigateTab(it) },
+                )
             }
         },
     ) { padding ->
@@ -183,19 +192,20 @@ fun AppRoot() {
             navController = nav,
             startDestination = "home",
             modifier = Modifier.padding(padding),
+            // 转场用 ease-out：进入时立刻可见，退出时快速让位
             enterTransition = {
-                androidx.compose.animation.fadeIn(tween(Motion.PAGE_ENTER)) +
-                        androidx.compose.animation.slideInHorizontally(tween(Motion.PAGE_ENTER)) { it / 14 }
+                fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) +
+                        slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 22 }
             },
             exitTransition = {
-                androidx.compose.animation.fadeOut(tween(Motion.PAGE_EXIT))
+                fadeOut(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut))
             },
             popEnterTransition = {
-                androidx.compose.animation.fadeIn(tween(Motion.PAGE_ENTER))
+                fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut))
             },
             popExitTransition = {
-                androidx.compose.animation.fadeOut(tween(Motion.PAGE_EXIT)) +
-                        androidx.compose.animation.slideOutHorizontally(tween(Motion.PAGE_EXIT)) { it / 14 }
+                fadeOut(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut)) +
+                        slideOutVertically(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut)) { it / 22 }
             },
         ) {
             composable("home") { HomeScreen(nav) }
@@ -218,65 +228,136 @@ fun AppRoot() {
     }
 }
 
-/** 底栏单个 Tab：选中时黑色胶囊底 + 白图标 */
+/**
+ * 浮动玻璃胶囊底栏。
+ *
+ * 材质：真玻璃 —— 半透明白底 + 镜面边 + 内侧高光，
+ * 让页面内容从底下透过去，而不是一条不透明的黑条。
+ *
+ * 选中态：黑色胶囊从图标位置「长」出来，文字随宽度展开。
+ * 这是 HIG 的「hint in the direction of the gesture」——
+ * 中间态就指向了终态。
+ */
 @Composable
-private fun TabButton(
-    tab: Tab,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun LiquidTabBar(
+    tabs: List<Tab>,
+    currentRoute: String?,
+    backStack: androidx.navigation.NavBackStackEntry?,
+    onSelect: (String) -> Unit,
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-    val fg = if (selected) MaterialTheme.colorScheme.onPrimary
-    else MaterialTheme.colorScheme.onSurfaceVariant
+    val haptic = LocalHapticFeedback.current
+    val reduce = LocalReduceMotion.current
 
-    Row(
+    Box(
         Modifier
-            .clip(RoundedCornerShape(9999.dp))
-            .background(bg)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = if (selected) 16.dp else 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
-        Icon(tab.icon, tab.label, Modifier.size(20.dp), tint = fg)
-        if (selected) {
-            Spacer(Modifier.width(6.dp))
-            Text(
-                tab.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = fg,
-                fontWeight = FontWeight.Medium,
-            )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(9999.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
+                .border(
+                    BorderStroke(1.dp, SpecularTop),
+                    RoundedCornerShape(9999.dp),
+                )
+                .padding(horizontal = 5.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val selected = backStack?.destination?.hierarchy
+                    ?.any { it.route == tab.route } == true
+                TabButton(
+                    tab = tab,
+                    selected = selected,
+                    reduceMotion = reduce,
+                    onClick = {
+                        // 触感只在真正切换时触发：重复点当前 tab 不该有反馈
+                        if (!selected) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(tab.route)
+                        }
+                    },
+                )
+            }
         }
     }
 }
 
-/** 选中图标：轻微放大 + 上浮，给出「被点亮」的反馈。 */
+/**
+ * 单个 Tab。
+ *
+ * 选中时：黑色胶囊底 + 白色图标 + 展开的文字标签。
+ * 胶囊用 scale + fade 出现，而不是宽度动画 —— 宽度动画会触发
+ * 逐帧重新布局，在低端机上肉眼可见地卡。
+ */
 @Composable
-private fun TabIcon(icon: ImageVector, label: String, selected: Boolean) {
-    val scale by animateFloatAsState(
-        targetValue = if (selected) 1.12f else 1f,
+private fun TabButton(
+    tab: Tab,
+    selected: Boolean,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+
+    // 图标微缩放：选中 1.0，未选中 0.94。幅度小到不晃眼但能感知
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.94f,
         animationSpec = Motion.press(),
-        label = "tabScale",
+        label = "tabIcon",
     )
-    val lift by animateFloatAsState(
-        targetValue = if (selected) -1.5f else 0f,
-        animationSpec = Motion.press(),
-        label = "tabLift",
-    )
-    Icon(
-        icon,
-        contentDescription = label,
-        modifier = Modifier
-            .size(22.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                // translationY 需要像素值，在 layer 内用密度换算
-                translationY = lift * density
+
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(9999.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = if (selected) 15.dp else 13.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            tab.icon,
+            contentDescription = tab.label,
+            modifier = Modifier
+                .size(20.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
+            tint = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // 标签只对选中项渲染，用 AnimatedVisibility 控制进出
+        AnimatedVisibility(
+            visible = selected,
+            enter = if (reduceMotion) {
+                fadeIn(tween(140))
+            } else {
+                fadeIn(tween(200, easing = Motion.EaseOut)) +
+                        scaleIn(tween(200, easing = Motion.EaseOut), initialScale = 0.9f)
             },
-    )
+            exit = fadeOut(tween(100)) +
+                    scaleOut(tween(100), targetScale = 0.9f),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    tab.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }

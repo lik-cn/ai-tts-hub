@@ -7,21 +7,26 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 「柔光玻璃」主题。
+ * Liquid Glass 主题 —— Human Interface Guidelines。
  *
- * 排版依据 mintlify：
- * - 全系 Inter（Android 用系统 sans-serif 代替，字重与字距严格对齐）
- * - 标题 600 字重 + 负字距
- * - 正文 400，行高 1.5
- * - 标签 500，微标签 600 + 0.5px 字距
+ * 排版依据 HIG 的 Typography 章节（对应 SF Pro 的 Text / Display 两套光学尺寸）：
+ * - 大字号用负字距（字越大，字间显得越松）
+ * - 小字号用略正字距（保证可读）
+ * - 行高与字号反向：标题紧、正文松
+ * - 层级由「字重 + 字号 + 行高」共同建立，不是只靠放大
+ *
+ * 字距是全套最容易做错的地方：固定一个 letter-spacing 一定在某处是错的。
+ * 这里每个层级单独给值。
  */
 
 private val LightScheme = lightColorScheme(
@@ -29,11 +34,11 @@ private val LightScheme = lightColorScheme(
     onPrimary = Color_White,
     primaryContainer = FieldFill,
     onPrimaryContainer = Ink,
-    secondary = AccentGreenDeep,
+    secondary = AccentBlue,
     onSecondary = Color_White,
     secondaryContainer = FieldFillAlt,
     onSecondaryContainer = InkSoft,
-    tertiary = AccentBlue,
+    tertiary = AccentTeal,
     onTertiary = Color_White,
     tertiaryContainer = FieldFillAlt,
     onTertiaryContainer = InkSoft,
@@ -57,11 +62,11 @@ private val DarkScheme = darkColorScheme(
     onPrimary = DarkPillText,
     primaryContainer = DarkField,
     onPrimaryContainer = DarkInk,
-    secondary = AccentGreen,
-    onSecondary = DarkCanvas,
+    secondary = AccentBlue,
+    onSecondary = Color_White,
     secondaryContainer = DarkField,
     onSecondaryContainer = DarkInk,
-    tertiary = AccentBlue,
+    tertiary = AccentTeal,
     onTertiary = Color_White,
     tertiaryContainer = DarkField,
     onTertiaryContainer = DarkInk,
@@ -71,7 +76,7 @@ private val DarkScheme = darkColorScheme(
     onSurface = DarkInk,
     surfaceVariant = DarkField,
     onSurfaceVariant = DarkMuted,
-    surfaceContainerHigh = DarkGlassSoft,
+    surfaceContainerHigh = DarkGlassStrong,
     outline = Color_OutlineDark,
     outlineVariant = Color_OutlineDarkSoft,
     error = Danger,
@@ -81,140 +86,79 @@ private val DarkScheme = darkColorScheme(
 )
 
 /**
- * 圆角：mintlify xs4/sm6/md8/lg12/xl16/xxl24/full9999
- * 参考图的面板圆角更大，取 xxl(24) 与 28 之间。
+ * 圆角：HIG 的连续曲率感。
+ * Android 只能给圆角半径，用较大半径 + 内外一致的比例去逼近。
  */
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
+    extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
-/**
- * 排版：严格按 mintlify 的层级与字距。
- */
+/** 中文字形有更高的字面，行高比拉丁文再松一点点更耐读 */
+private val textHeight = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.None,
+)
+
+private fun style(
+    size: Int,
+    lineHeight: Int,
+    weight: FontWeight = FontWeight.Normal,
+    tracking: Float = 0f,
+) = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = lineHeight.sp,
+    letterSpacing = tracking.sp,
+    lineHeightStyle = textHeight,
+)
+
 private val AppTypography = Typography(
-    /** heading-2 (36px) 缩到手机尺寸 */
-    displayLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 34.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.9).sp,
-    ),
-    /** heading-3 (28px) */
-    displayMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.5).sp,
-    ),
-    /** heading-4 (22px) */
-    displaySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 31.sp,
-        letterSpacing = (-0.3).sp,
-    ),
-    /** heading-5 (18px) */
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = 0.sp,
-    ),
-    /** 区块标题：对应图中 Category / Price */
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 25.sp,
-        letterSpacing = (-0.1).sp,
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.sp,
-    ),
-    titleSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.sp,
-    ),
-    /** body-md 16/400/1.5 */
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.sp,
-    ),
-    /** body-sm 14/400/1.5 */
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 21.sp,
-        letterSpacing = 0.sp,
-    ),
-    /** caption 13/400 */
-    bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
-        letterSpacing = 0.sp,
-    ),
-    /** button-md 14/500 */
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.sp,
-    ),
-    /** micro 12/500 */
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 17.sp,
-        letterSpacing = 0.1.sp,
-    ),
-    /** micro-uppercase 11/600/0.5px */
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 0.5.sp,
-    ),
+    // Large Title 34/41，负字距 0.4
+    displayLarge = style(34, 41, FontWeight.SemiBold, -0.4f),
+    // Title 1 28/34
+    displayMedium = style(28, 34, FontWeight.SemiBold, -0.3f),
+    // Title 2 22/28
+    displaySmall = style(22, 28, FontWeight.SemiBold, -0.2f),
+    // Headline 17/22 半粗
+    headlineMedium = style(17, 22, FontWeight.SemiBold, -0.2f),
+    headlineSmall = style(15, 20, FontWeight.SemiBold, -0.1f),
+    // 区块标题
+    titleLarge = style(19, 24, FontWeight.SemiBold, -0.2f),
+    titleMedium = style(16, 21, FontWeight.Medium, -0.1f),
+    titleSmall = style(14, 19, FontWeight.Medium, 0f),
+    // Body 17/22 是 HIG 的正文字号，中文取 16 更省行宽
+    bodyLarge = style(16, 23, FontWeight.Normal, 0f),
+    bodyMedium = style(14, 20, FontWeight.Normal, 0f),
+    // Footnote 13/18
+    bodySmall = style(13, 18, FontWeight.Normal, 0.05f),
+    // 按钮 15/18
+    labelLarge = style(15, 19, FontWeight.Medium, 0f),
+    // Caption 12/16，小字加一点正字距
+    labelMedium = style(12, 16, FontWeight.Medium, 0.2f),
+    // Caption 2 11/14
+    labelSmall = style(11, 14, FontWeight.SemiBold, 0.3f),
 )
 
-/** 等宽：Geist Mono 的系统替代 */
+/** 等宽：技术信息（voice id、端口、key） */
 val MonoStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontSize = 12.sp,
-    lineHeight = 18.sp,
+    lineHeight = 17.sp,
     letterSpacing = 0.sp,
 )
 
-/** 大号标题，用于首页状态 */
+/** 大号展示标题，首页状态用 */
 val DisplayStyle = TextStyle(
     fontFamily = FontFamily.SansSerif,
     fontWeight = FontWeight.SemiBold,
     fontSize = 30.sp,
-    lineHeight = 36.sp,
-    letterSpacing = (-0.8).sp,
+    lineHeight = 35.sp,
+    letterSpacing = (-0.6).sp,
 )
 
 @Composable
@@ -222,10 +166,13 @@ fun AiTtsHubTheme(
     darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkScheme else LightScheme,
-        typography = AppTypography,
-        shapes = AppShapes,
-        content = content,
-    )
+    val reduce = rememberReduceMotion()
+    CompositionLocalProvider(LocalReduceMotion provides reduce) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkScheme else LightScheme,
+            typography = AppTypography,
+            shapes = AppShapes,
+            content = content,
+        )
+    }
 }

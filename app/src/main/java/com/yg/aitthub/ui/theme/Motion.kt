@@ -1,52 +1,139 @@
 package com.yg.aitthub.ui.theme
 
+import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 
 /**
- * 动效规格。
+ * 动效规范 —— Human Interface Guidelines。
  *
- * 设计取向依据 ElevenLabs 规范：编辑杂志式的克制。
- * 不用弹跳、不用夸张缩放，只用缓慢的淡入与位移，
- * 让「安静」本身成为动效语言。唯一保留弹性的是按压反馈，
- * 因为移动端需要物理手感。
+ * 核心信条（来自 Designing Fluid Interfaces）：
+ * 界面要像物理世界一样响应 —— 立刻响应、连续运动、携带动量、
+ * 边界处抵抗、并且随时能被抓住反向。
+ *
+ * 因此这里以「弹簧」而非「固定时长补间」为主：
+ * 弹簧天然可中断、天然感知速度，补间做不到。
+ *
+ * HIG 用两个人类可读的参数描述弹簧：
+ * - dampingRatio（阻尼比）：1.0 临界阻尼无回弹；< 1.0 会过冲
+ * - 响应速度：由 stiffness 体现，越高越快到达目标
+ *
+ * 取值依据 Apple 公布的三组实测：
+ * - 位移/重排：damping 1.0，response 0.4
+ * - 旋转：damping 0.8，response 0.4
+ * - 抽屉/面板：damping 0.8，response 0.3
+ *
+ * 回弹（damping < 1.0）只给「手势本身带动量」的场景，
+ * 菜单淡入这类无惯性出现绝不能过冲。
  */
 object Motion {
 
-    /** 页面转场：比常规更慢，营造翻页感 */
-    const val PAGE_ENTER = 340
-    const val PAGE_EXIT = 220
+    // ---------- 弹簧：主语言 ----------
 
-    /** 列表错峰：间隔较大，接近逐条落版的节奏 */
-    const val STAGGER_STEP = 60L
-
-    /** 氛围色球漂移周期 */
-    const val ORB_DRIFT = 14000
-
-    /** 颜色过渡 */
-    const val COLOR = 400
-
-    /** 展开收起 */
-    const val EXPAND = 320
-
-    /** 主缓动：慢起慢收，接近印刷品的从容 */
-    val Editorial = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
-
-    fun <T> enter(): androidx.compose.animation.core.TweenSpec<T> =
-        tween(PAGE_ENTER, easing = Editorial)
-
-    fun <T> exit(): androidx.compose.animation.core.TweenSpec<T> =
-        tween(PAGE_EXIT, easing = FastOutSlowInEasing)
-
-    /** 按压：轻微回弹即可，不做夸张弹跳 */
-    fun <T> press(): androidx.compose.animation.core.SpringSpec<T> = spring(
+    /** 标准位移：临界阻尼，无过冲。绝大多数元素用它。 */
+    fun <T> move(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMedium,
+        stiffness = 520f,
     )
 
-    fun <T> standard(): androidx.compose.animation.core.TweenSpec<T> =
-        tween(COLOR, easing = Editorial)
+    /** 更快的响应：按压反馈、状态切换这类需要「立刻」的场合。 */
+    fun <T> press(): FiniteAnimationSpec<T> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 1400f,
+    )
+
+    /** 手势/动量场景：轻微过冲，因为用户的手指带了速度。 */
+    fun <T> momentum(): FiniteAnimationSpec<T> = spring(
+        dampingRatio = 0.78f,
+        stiffness = 420f,
+    )
+
+    /** 面板/抽屉：Apple 的 damping 0.8 / response 0.3。 */
+    fun <T> sheet(): FiniteAnimationSpec<T> = spring(
+        dampingRatio = 0.82f,
+        stiffness = 380f,
+    )
+
+    /** 页面转场用的柔和弹簧，比标准稍慢，避免抢戏。 */
+    fun <T> page(): FiniteAnimationSpec<T> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 320f,
+    )
+
+    // ---------- 时长：只给必须用补间的地方 ----------
+
+    /** 页面进出（导航图内部用，弹簧在 NavHost 上不稳） */
+    const val PAGE_ENTER = 320
+    const val PAGE_EXIT = 200
+
+    /** 错峰：30–80ms 是「能看出先后、又不拖沓」的区间 */
+    const val STAGGER_STEP = 45L
+
+    /** 氛围色球漂移周期。放慢到 24s，接近呼吸而非闪烁。 */
+    const val ORB_DRIFT = 24000
+
+    /** 颜色过渡 */
+    const val COLOR = 280
+
+    /** 展开收起 */
+    const val EXPAND = 300
+
+    // ---------- 曲线：需要补间时的曲线 ----------
+
+    /**
+     * 强 ease-out。内置 ease-out 太弱，这个才在 200ms 内读起来「快」。
+     * 进入/退出永远用 ease-out —— ease-in 会把用户最关注的那一瞬拖慢。
+     */
+    val EaseOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+
+    /** 屏幕内位移/形变用 ease-in-out */
+    val EaseInOut = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
+
+    /** 抽屉曲线，iOS 手感 */
+    val EaseDrawer = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+
+    fun <T> enter(): FiniteAnimationSpec<T> = tween(PAGE_ENTER, easing = EaseOut)
+
+    fun <T> exit(): FiniteAnimationSpec<T> = tween(PAGE_EXIT, easing = FastOutSlowInEasing)
+
+    fun <T> standard(): FiniteAnimationSpec<T> = tween(COLOR, easing = EaseOut)
+
+    /** 兼容旧调用点 */
+    val Editorial = EaseOut
 }
+
+/**
+ * 「减弱动效」开关。
+ *
+ * 系统设置里把动画时长缩放设为 0 时，用户就是在要求减少动态效果。
+ * 此时保留透明度/颜色变化（有助于理解状态），去掉位移与缩放
+ * —— 不是关掉全部反馈。
+ */
+val LocalReduceMotion = compositionLocalOf { false }
+
+@Composable
+fun rememberReduceMotion(): Boolean {
+    val ctx = LocalContext.current
+    return remember(ctx) {
+        val scale = runCatching {
+            Settings.Global.getFloat(
+                ctx.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+        }.getOrDefault(1f)
+        scale == 0f
+    }
+}
+
+/** 减弱动效时把位移量归零，否则原样返回。 */
+@Composable
+fun motionOffset(offset: Float): Float = if (LocalReduceMotion.current) 0f else offset

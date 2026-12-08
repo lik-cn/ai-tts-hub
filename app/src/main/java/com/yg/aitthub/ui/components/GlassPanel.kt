@@ -1,5 +1,6 @@
 package com.yg.aitthub.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -7,7 +8,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -23,6 +23,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,69 +36,89 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.yg.aitthub.ui.theme.GlassFillStrong
+import com.yg.aitthub.ui.theme.MonoStyle
 import com.yg.aitthub.ui.theme.Motion
+import com.yg.aitthub.ui.theme.SpecularBottom
+import com.yg.aitthub.ui.theme.SpecularTop
 
 /**
- * 玻璃面板：图中最核心的容器。
+ * 玻璃面板 —— Liquid Glass 的主容器。
  *
- * 特征：
- * - 半透明白底（不是纯白，能透出背后的光晕）
- * - 1px 白色高光边（模拟玻璃边缘）
- * - 大圆角 24-28dp
- * - 无阴影，靠透明度和边框产生层次
+ * HIG 要点：
+ * - 按压反馈必须发生在按下的一瞬（pointer-down），不能等抬手
+ * - 缩放幅度要小（0.985），大到能感知、小到不晃眼
+ * - 用弹簧而非补间：手指中途移开时能自然回位，不会跳
  */
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     padding: Int = 20,
-    corner: Int = 24,
+    corner: Int = 26,
     strong: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(corner.dp)
-    val fill = if (strong) {
-        com.yg.aitthub.ui.theme.GlassFillStrong
-    } else {
-        com.yg.aitthub.ui.theme.GlassFill
-    }
-
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+
+    // 只有可点击的面板才缩，静态卡片乱缩会让人误以为能点
     val scale by animateFloatAsState(
         targetValue = if (pressed && onClick != null) 0.985f else 1f,
         animationSpec = Motion.press(),
-        label = "glassPress",
+        label = "glassScale",
     )
 
+    // 深色模式下玻璃要换成深色填充，否则白底玻璃上放白字
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val fill by animateColorAsState(
+        targetValue = when {
+            dark && (strong || pressed && onClick != null) ->
+                com.yg.aitthub.ui.theme.DarkGlassStrong
+            dark -> com.yg.aitthub.ui.theme.DarkGlass
+            pressed && onClick != null -> GlassFillStrong
+            strong -> GlassFillStrong
+            else -> com.yg.aitthub.ui.theme.GlassFill
+        },
+        animationSpec = Motion.move(),
+        label = "glassFill",
+    )
+    val edge = if (dark) {
+        com.yg.aitthub.ui.theme.SpecularTopDark
+    } else {
+        SpecularTop
+    }
+
+    val shape = RoundedCornerShape(corner.dp)
     val base = modifier
         .fillMaxWidth()
         .scale(scale)
         .clip(shape)
         .background(fill, shape)
         .border(
-            BorderStroke(1.dp, com.yg.aitthub.ui.theme.GlassEdge),
+            BorderStroke(1.dp, edge),
             shape,
         )
+        .then(
+            if (onClick != null) {
+                Modifier.clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+            } else Modifier
+        )
 
-    Box(if (onClick != null) base.tapOnly(interaction, onClick) else base) {
+    Box(base) {
         Column(Modifier.padding(padding.dp), content = content)
     }
 }
 
-/** 无涟漪点击，玻璃面板要干净的点按反馈 */
-private fun Modifier.tapOnly(
-    interaction: MutableInteractionSource,
-    onClick: () -> Unit,
-): Modifier = this.clickable(
-    interactionSource = interaction,
-    indication = null,
-    onClick = onClick,
-)
-
 /**
- * 主按钮：纯黑胶囊，白字，占满宽度。
- * 对应图中底部的「More Filters」。
+ * 主按钮：深色玻璃胶囊。
+ *
+ * 不用纯黑 —— 纯黑压在浅色玻璃上太硬，和材质打架。
+ * 用 Ink(#1D1D1F)，HIG 的近黑。
  */
 @Composable
 fun BlackPill(
@@ -105,14 +127,24 @@ fun BlackPill(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     loading: Boolean = false,
-    height: Int = 52,
+    height: Int = 50,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+        targetValue = if (pressed && enabled) 0.968f else 1f,
         animationSpec = Motion.press(),
-        label = "pillPress",
+        label = "pillScale",
+    )
+
+    val bg by animateColorAsState(
+        targetValue = when {
+            !enabled -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+            pressed -> com.yg.aitthub.ui.theme.PillBlackPressed
+            else -> MaterialTheme.colorScheme.primary
+        },
+        animationSpec = Motion.press(),
+        label = "pillBg",
     )
 
     Box(
@@ -121,21 +153,23 @@ fun BlackPill(
             .height(height.dp)
             .scale(scale)
             .clip(RoundedCornerShape(9999.dp))
-            .background(
-                if (enabled) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-            )
-            .tapOnly(interaction) { if (enabled && !loading) onClick() },
+            .background(bg)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled && !loading,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (loading) {
                 CircularProgressIndicator(
-                    Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
+                    Modifier.size(15.dp),
+                    strokeWidth = 1.8.dp,
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(9.dp))
             }
             Text(
                 text,
@@ -148,8 +182,8 @@ fun BlackPill(
 }
 
 /**
- * 次要胶囊：半透明浅底 + 深色字。
- * 用于「导入文件」这类次级操作。
+ * 次要胶囊：玻璃底 + 细镜面边。
+ * 与主按钮共用同样的按压物理，只是材质更轻。
  */
 @Composable
 fun GhostPill(
@@ -157,14 +191,23 @@ fun GhostPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    height: Int = 48,
+    height: Int = 44,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+        targetValue = if (pressed && enabled) 0.968f else 1f,
         animationSpec = Motion.press(),
-        label = "ghostPress",
+        label = "ghostScale",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (pressed) {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.055f else 0.03f)
+        },
+        animationSpec = Motion.press(),
+        label = "ghostBg",
     )
 
     Box(
@@ -172,14 +215,14 @@ fun GhostPill(
             .height(height.dp)
             .scale(scale)
             .clip(RoundedCornerShape(9999.dp))
-            .background(
-                MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.06f else 0.03f),
-            )
-            .border(
-                BorderStroke(1.dp, com.yg.aitthub.ui.theme.GlassEdgeSoft),
-                RoundedCornerShape(9999.dp),
-            )
-            .tapOnly(interaction) { if (enabled) onClick() },
+            .background(bg)
+            .border(BorderStroke(1.dp, SpecularBottom), RoundedCornerShape(9999.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -187,14 +230,16 @@ fun GhostPill(
             style = MaterialTheme.typography.labelMedium,
             color = if (enabled) MaterialTheme.colorScheme.onSurface
             else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 18.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
 }
 
 /**
- * 浅灰输入框：无边框、大圆角、浅底。
- * 对应图中「Price」「Show more」这些字段。
+ * 输入框：玻璃底、无边框、大圆角。
+ *
+ * 焦点态用一圈柔和的强调色描边，而不是 Material 默认的粗线 ——
+ * 粗线会破坏玻璃的轻薄感。
  */
 @Composable
 fun GlassField(
@@ -216,7 +261,7 @@ fun GlassField(
                 label,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = 7.dp),
             )
         }
         OutlinedTextField(
@@ -226,7 +271,7 @@ fun GlassField(
                 Text(
                     placeholder,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
             },
             modifier = Modifier.fillMaxWidth(),
@@ -234,14 +279,13 @@ fun GlassField(
             minLines = minLines,
             enabled = enabled,
             shape = RoundedCornerShape(16.dp),
-            textStyle = if (mono) com.yg.aitthub.ui.theme.MonoStyle
-            else MaterialTheme.typography.bodyMedium,
+            textStyle = if (mono) MonoStyle else MaterialTheme.typography.bodyMedium,
             trailingIcon = trailing,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                focusedBorderColor = Color.Transparent,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                focusedBorderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
                 unfocusedBorderColor = Color.Transparent,
                 disabledBorderColor = Color.Transparent,
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -255,10 +299,7 @@ fun GlassField(
     }
 }
 
-/**
- * 区块标题：图中「Category」「Price」「Condition」。
- * 大号、中粗、左侧无装饰，纯排版。
- */
+/** 区块标题：纯排版建立层级，不加装饰线 */
 @Composable
 fun GlassSection(
     title: String,
@@ -284,8 +325,10 @@ fun GlassSection(
 }
 
 /**
- * 列表行：图标 + 标题 + 右侧箭头。
- * 对应图中右侧的 Condition 列表。
+ * 列表行。
+ *
+ * 按压用背景色渐变而非涟漪：涟漪在玻璃上像水渍。
+ * 箭头在按下时向右轻移 2dp —— 暗示「要去那里」。
  */
 @Composable
 fun GlassRow(
@@ -297,17 +340,35 @@ fun GlassRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg = if (pressed && onClick != null) {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
-    } else Color.Transparent
+
+    val bg by animateColorAsState(
+        targetValue = if (pressed && onClick != null) {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)
+        } else Color.Transparent,
+        animationSpec = Motion.press(),
+        label = "rowBg",
+    )
+    val nudge by animateFloatAsState(
+        targetValue = if (pressed && onClick != null) 2f else 0f,
+        animationSpec = Motion.press(),
+        label = "rowNudge",
+    )
 
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .let { if (onClick != null) it.tapOnly(interaction, onClick) else it }
-            .padding(horizontal = 12.dp, vertical = 14.dp),
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else Modifier
+            )
+            .padding(horizontal = 12.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -329,13 +390,24 @@ fun GlassRow(
                 )
             }
         }
-        trailing?.invoke()
+        Box(Modifier.padding(start = 6.dp)) {
+            if (trailing != null) {
+                // 用 graphicsLayer 位移，避免触发重新布局
+                Box(Modifier.graphicsLayerTranslate(nudge)) { trailing() }
+            }
+        }
     }
 }
 
+/** 纯位移修饰，走图层，不参与布局 */
+private fun Modifier.graphicsLayerTranslate(x: Float): Modifier =
+    androidx.compose.ui.graphics.graphicsLayer { translationX = x * density }
+
 /**
- * 玻璃风格参数滑块。
- * 细轨道、小圆点、数值用强调色。
+ * 参数滑块。
+ *
+ * 轨道细、圆点小，数值用等宽字体对齐。
+ * HIG：滑块必须 1:1 跟随手指，不做任何吸附或动画滞后。
  */
 @Composable
 fun ParamSlider(
@@ -345,6 +417,7 @@ fun ParamSlider(
     display: String,
     onChange: (Float) -> Unit,
     enabled: Boolean = true,
+    onChangeFinished: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -356,35 +429,34 @@ fun ParamSlider(
             )
             Text(
                 display,
-                style = com.yg.aitthub.ui.theme.MonoStyle,
+                style = MonoStyle,
                 color = MaterialTheme.colorScheme.secondary,
                 fontWeight = FontWeight.Medium,
             )
         }
-        androidx.compose.material3.Slider(
+        Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
+            onValueChangeFinished = onChangeFinished,
             valueRange = range,
             enabled = enabled,
-            colors = androidx.compose.material3.SliderDefaults.colors(
+            colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
+                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
             ),
         )
     }
 }
 
-/**
- * 「不支持」提示：浅色圆角条，安静说明。
- */
+/** 「不支持」提示：安静说明，不用警告色 */
 @Composable
 fun UnsupportedNote(text: String) {
     Box(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f))
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(

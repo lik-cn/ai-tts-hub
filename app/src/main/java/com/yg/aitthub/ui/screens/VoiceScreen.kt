@@ -34,13 +34,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,6 +60,7 @@ import com.yg.aitthub.ui.rememberMainViewModel
 import kotlinx.coroutines.launch
 import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowBlue
+import com.yg.aitthub.data.model.VoiceRecord
 import com.yg.aitthub.ui.theme.GlowViolet
 import com.yg.aitthub.ui.theme.MonoStyle
 
@@ -68,7 +71,8 @@ fun VoiceScreen(nav: NavController) {
     val st by vm.state.collectAsStateWithLifecycle()
     val loading by vm.voicesLoading.collectAsStateWithLifecycle()
 
-    val config = st.configs.firstOrNull { it.id == st.active.configId } ?: st.configs.firstOrNull()
+    val config = com.yg.aitthub.ui.rememberActiveContext().config
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.yg.aitthub.App
 
     var query by remember { mutableStateOf("") }
     var langFilter by remember { mutableStateOf<String?>(null) }
@@ -91,37 +95,74 @@ fun VoiceScreen(nav: NavController) {
             return@Box
         }
 
-        val voices = st.voices.filter { it.configId == config.id }
+        // 走仓库索引，O(1) 拿该配置下的音色，不再全表扫描。
+        // 不用 remember(voices) 缓存：那会触发 List.equals 深比较近 2000 条，
+        // 比直接拿索引还慢。
+        val voices = app.repo.voicesFor(config.id)
         val langs = voices.mapNotNull { it.language }.distinct().sorted()
 
-        // 搜索时匹配全量；未搜索时只显示「收藏 + 最近使用 + 前 30 个」
-        val searched = if (query.isBlank()) {
-            voices
-        } else {
-            voices.filter { v ->
-                v.name.contains(query, true) ||
-                        v.voiceId.contains(query, true) ||
-                        (v.description?.contains(query, true) == true) ||
-                        v.tags.any { it.contains(query, true) }
+        // 用 derivedStateOf 收敛：输入框每敲一个字都会改 query，
+        // 但只有结果真的变了才触发列表重组。
+        // key 用索引版本号（Int）而非 voices 列表本身：
+        // 后者会让 Compose 做近 2000 条记录的深比较。
+        val filtered by remember(app.repo.indexVersion, query, langFilter) {
+            derivedStateOf {
+                val q = query.trim()
+                var list = voices
+                if (q.isNotEmpty()) {
+                    list = list.filter { v ->
+                        v.name.contains(q, true) ||
+                                v.voiceId.contains(q, true) ||
+                                (v.description?.contains(q, true) == true) ||
+                                v.tags.any { it.contains(q, true) }
+                    }
+                }
+                if (langFilter != null) {
+                    list = list.filter { it.language == langFilter }
+                }
+                // 未筛选时把收藏和最近使用顶到前面，但不隐藏其余音色
+                if (q.isEmpty() && langFilter == null) {
+                    val usage = st.voiceUsage
+                    val favSet = usage.favorites.toSet()
+                    val recentOrder = usage.recent.withIndex().associate { it.value to it.index }
+                    list.sortedWith(
+                        compareByDescending<VoiceRecord> { it.id in favSet }
+                            .thenBy { recentOrder[it.id] ?: Int.MAX_VALUE }
+                    )
+                } else {
+                    list
+                }
             }
         }
-        val byLang = if (langFilter == null) searched
-        else searched.filter { it.language == langFilter }
 
-        val usage = st.voiceUsage
-        val display = if (query.isBlank() && langFilter == null) {
-            val fav = voices.filter { it.id in usage.favorites }
-            val recent = voices.filter { it.id in usage.recent && it.id !in usage.favorites }
-            val rest = voices.filter { it.id !in usage.favorites && it.id !in usage.recent }.take(30)
-            (fav + recent + rest).distinctBy { it.id }
-        } else {
-            byLang
+        // 分页：近 2000 条一次性塞进 LazyColumn 会让首屏组合耗时暴涨。
+        // 每次多渲染一页，滚到底自动加载。
+        var page by remember(config.id, query, langFilter) { mutableStateOf(1) }
+        val pageSize = 60
+        val visible = filtered.take(page * pageSize)
+        val hasMore = visible.size < filtered.size
+
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+        // 接近底部时自动加载下一页。
+        // 放在 Composable 层而不是 item 内部：item 被回收会中断协程，
+        // 而在 item 里自增 page 还会因为重组反复触发。
+        LaunchedEffect(listState, filtered.size, hasMore) {
+            snapshotFlow {
+                val info = listState.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                last to info.totalItemsCount
+            }.collect { (last, total) ->
+                if (hasMore && total > 0 && last >= total - 6) {
+                    page += 1
+                }
+            }
         }
-        val filtered = display
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 100.dp),
+            state = listState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // 顶栏
@@ -221,7 +262,7 @@ fun VoiceScreen(nav: NavController) {
                     }
                 }
             } else {
-                items(filtered, key = { it.id }) { v ->
+                items(visible, key = { it.id }) { v ->
                     val selected = st.active.voiceId == v.voiceId && st.active.configId == config.id
                     GlassPanel(
                         onClick = { vm.selectVoice(config.id, v.voiceId) },
@@ -303,6 +344,28 @@ fun VoiceScreen(nav: NavController) {
                             }
                         }
                     }
+                }
+            }
+
+            // 加载更多：由列表状态驱动，不在 item 里副作用自增
+            if (hasMore) {
+                item {
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    }
+                }
+            } else if (filtered.isNotEmpty()) {
+                item {
+                    Text(
+                        "共 ${filtered.size} 个音色",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
                 }
             }
 

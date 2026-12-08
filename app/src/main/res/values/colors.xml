@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与 Compose 画布同色，消除启动闪屏 -->
+    <color name="splash_bg">#F2F2F7</color>
+    <color name="splash_bg_dark">#0B0B0F</color>
+</resources>

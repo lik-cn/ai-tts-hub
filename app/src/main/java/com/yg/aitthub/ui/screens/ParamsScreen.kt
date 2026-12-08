@@ -1,6 +1,5 @@
 package com.yg.aitthub.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,8 +23,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.data.model.VoiceSettings
 import com.yg.aitthub.tts.ProviderRegistry
@@ -46,6 +41,8 @@ import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassSection
+import com.yg.aitthub.ui.components.ParamSlider
+import com.yg.aitthub.ui.components.UnsupportedNote
 import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
@@ -58,12 +55,10 @@ fun ParamsScreen(nav: NavController) {
     val vm = rememberMainViewModel()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val app = ctx.applicationContext as com.yg.aitthub.App
-    val st by vm.state.collectAsStateWithLifecycle()
 
-    val config = st.configs.firstOrNull { it.id == st.active.configId } ?: st.configs.firstOrNull()
-    val voice = st.voices.firstOrNull {
-        it.configId == config?.id && it.voiceId == st.active.voiceId
-    } ?: st.voices.firstOrNull { it.configId == config?.id }
+    val activeCtx = com.yg.aitthub.ui.rememberActiveContext()
+    val config = activeCtx.config
+    val voice = activeCtx.voice
 
     Box(Modifier.fillMaxSize()) {
         GlowBackground()
@@ -82,7 +77,7 @@ fun ParamsScreen(nav: NavController) {
         }
 
         val caps = ProviderRegistry.require(config.providerId).capabilities
-        val saved = st.settings.firstOrNull { it.configId == config.id && it.voiceId == voice.voiceId }
+        val saved = activeCtx.settings
 
         var speed by remember(voice.voiceId) { mutableStateOf(saved?.speed ?: 1.0f) }
         var independentSpeed by remember(voice.voiceId) {
@@ -116,7 +111,7 @@ fun ParamsScreen(nav: NavController) {
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 100.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // 顶栏
@@ -170,7 +165,7 @@ fun ParamsScreen(nav: NavController) {
                         GlassSection("情绪")
                         Spacer(Modifier.height(10.dp))
                         if (caps.emotions == null) {
-                            NotSupported("该厂商不支持情绪控制")
+                            UnsupportedNote("该厂商不支持情绪控制")
                         } else {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -191,7 +186,7 @@ fun ParamsScreen(nav: NavController) {
                             }
                             Spacer(Modifier.height(10.dp))
                             if (caps.emotionIntensity) {
-                                GlassSlider(
+                                ParamSlider(
                                     label = "情绪强度",
                                     value = intensity,
                                     range = 0f..1f,
@@ -199,7 +194,7 @@ fun ParamsScreen(nav: NavController) {
                                     onChange = { intensity = it },
                                 )
                             } else {
-                                NotSupported("该厂商不提供强度参数")
+                                UnsupportedNote("该厂商不提供强度参数")
                             }
                         }
                     }
@@ -214,15 +209,17 @@ fun ParamsScreen(nav: NavController) {
                         Spacer(Modifier.height(10.dp))
                         if (caps.speed) {
                             // 全局语速（该 API 下所有音色共享）
-                            GlassSlider(
+                            ParamSlider(
                                 label = "全局语速（本 API 下所有音色）",
                                 value = globalSpeed,
                                 range = caps.speedRange,
                                 display = String.format("%.2fx", globalSpeed),
-                                onChange = {
-                                    globalSpeed = it
-                                    // 内存即时生效 + 400ms 防抖落盘，避免每帧写盘导致崩溃
-                                    app.repo.setGlobalSpeed(config.id, it)
+                                // 拖动过程只更新本地 UI 状态，绝不碰仓库。
+                                // 之前每帧都写内存态 + 触发状态流，整个页面跟着重组，
+                                // 手感发飘还容易和落盘互相踩。
+                                onChange = { globalSpeed = it },
+                                onChangeFinished = {
+                                    app.repo.setGlobalSpeed(config.id, globalSpeed)
                                 },
                             )
 
@@ -252,7 +249,7 @@ fun ParamsScreen(nav: NavController) {
                                     )
                                 }
                             }
-                            GlassSlider(
+                            ParamSlider(
                                 label = if (independentSpeed) "语速（独立）" else "语速（跟随全局）",
                                 value = if (independentSpeed) speed else globalSpeed,
                                 range = caps.speedRange,
@@ -272,10 +269,10 @@ fun ParamsScreen(nav: NavController) {
                                 },
                             )
                         } else {
-                            NotSupported("该厂商无独立语速参数")
+                            UnsupportedNote("该厂商无独立语速参数")
                         }
                         if (caps.pitch) {
-                            GlassSlider(
+                            ParamSlider(
                                 label = "音调",
                                 value = pitch,
                                 range = caps.pitchRange,
@@ -283,10 +280,10 @@ fun ParamsScreen(nav: NavController) {
                                 onChange = { pitch = it },
                             )
                         } else {
-                            NotSupported("该厂商不支持音调调节")
+                            UnsupportedNote("该厂商不支持音调调节")
                         }
                         if (caps.volume) {
-                            GlassSlider(
+                            ParamSlider(
                                 label = "音量",
                                 value = volume,
                                 range = caps.volumeRange,
@@ -294,7 +291,7 @@ fun ParamsScreen(nav: NavController) {
                                 onChange = { volume = it },
                             )
                         } else {
-                            NotSupported("该厂商不支持音量调节")
+                            UnsupportedNote("该厂商不支持音量调节")
                         }
                     }
                 }
@@ -316,7 +313,7 @@ fun ParamsScreen(nav: NavController) {
                                 supporting = "自然语言控制语气，与情绪叠加",
                             )
                         } else {
-                            NotSupported("该厂商不支持自然语言风格指令")
+                            UnsupportedNote("该厂商不支持自然语言风格指令")
                         }
                     }
                 }
@@ -371,61 +368,5 @@ fun ParamsScreen(nav: NavController) {
 
             item { Spacer(Modifier.height(20.dp)) }
         }
-    }
-}
-
-/** 玻璃风格滑块：细轨道、小圆点 */
-@Composable
-private fun GlassSlider(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    display: String,
-    onChange: (Float) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                display,
-                style = MonoStyle,
-                color = MaterialTheme.colorScheme.secondary,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-            ),
-        )
-    }
-}
-
-/** 「不支持」提示：浅色底小条 */
-@Composable
-private fun NotSupported(text: String) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
-                RoundedCornerShape(12.dp),
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

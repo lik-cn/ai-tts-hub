@@ -3,7 +3,6 @@ package com.yg.aitthub.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -59,15 +56,12 @@ import com.yg.aitthub.audio.PreviewPlayer
 import com.yg.aitthub.data.io.TextImporter
 import com.yg.aitthub.data.model.DialogueLine
 import com.yg.aitthub.data.model.DialogueSpeaker
-import com.yg.aitthub.data.model.LlmConfig
 import com.yg.aitthub.data.model.VoiceRecord
 import com.yg.aitthub.ui.components.GlassPanel
-import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.BlackPill
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.theme.MonoStyle
-import com.yg.aitthub.ui.theme.Motion
 import kotlinx.coroutines.launch
 
 /**

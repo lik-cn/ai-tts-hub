@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
@@ -45,7 +44,6 @@ import com.yg.aitthub.ui.components.BrandMark
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassRow
 import com.yg.aitthub.ui.components.GlassSection
-import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.components.StatusDot
 import com.yg.aitthub.ui.rememberMainViewModel
@@ -66,20 +64,24 @@ fun HomeScreen(nav: NavController) {
     val vm = rememberMainViewModel()
     val st by vm.state.collectAsStateWithLifecycle()
 
-    val config = st.configs.firstOrNull { it.id == st.active.configId }
-        ?: st.configs.firstOrNull()
-    val voice = st.voices.firstOrNull {
-        it.configId == config?.id && it.voiceId == st.active.voiceId
-    } ?: st.voices.firstOrNull { it.configId == config?.id }
-    val ready = config != null && voice != null
+    val activeCtx = com.yg.aitthub.ui.rememberActiveContext()
+    val config = activeCtx.config
+    val voice = activeCtx.voice
+    val ready = activeCtx.ready
 
     Box(Modifier.fillMaxSize()) {
-        // 背景光晕
-        GlowBackground()
+        // 背景光场：Liquid Glass 的玻璃需要背后有可折射的东西
+        com.yg.aitthub.ui.components.LiquidBackdrop()
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 100.dp),
+            contentPadding = PaddingValues(
+                start = 18.dp,
+                end = 18.dp,
+                top = 18.dp,
+                // 底栏是浮动胶囊，内容必须让开它，否则最后一项被盖住
+                bottom = 108.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // ---- 顶栏 ----
@@ -103,13 +105,22 @@ fun HomeScreen(nav: NavController) {
             // ---- 状态面板 ----
             item {
                 StaggerIn(1) {
-                    GlassPanel(padding = 22, corner = 28) {
-                        Text(
-                            if (ready) "已就绪" else "待配置",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
+                    GlassPanel(padding = 22, corner = 28, strong = true) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusDot(
+                                color = if (ready) com.yg.aitthub.ui.theme.Success
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                active = ready,
+                                size = 7.dp,
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                if (ready) "已就绪" else "待配置",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
                         Text(
                             if (ready) "朗读链路已打通" else "开始配置语音",
                             style = DisplayStyle,

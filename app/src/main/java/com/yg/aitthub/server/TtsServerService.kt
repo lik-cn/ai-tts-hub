@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import com.yg.aitthub.App
@@ -20,6 +21,16 @@ import com.yg.aitthub.ui.MainActivity
  * 2. 重启服务时不能调用带 stopSelf() 的清理函数，否则服务自杀
  * 3. 停止服务要用 startForegroundService + 带 ACTION 的 Intent，
  *    不能用 startService（Android 8+ 后台启动会抛 IllegalStateException）
+ *
+ * 前台服务类型的选择（Android 15+ / ColorOS 17 关键）：
+ *
+ * 原本用 dataSync —— 这是错的。Android 15 起 dataSync 有硬性时间上限
+ * （24 小时内累计最多 6 小时），超时系统会直接调用 onTimeout 并杀掉服务。
+ * 本地 TTS 服务需要长期驻留，一超时阅读软件就断连。
+ *
+ * 改用 specialUse 并声明用途：这是给「无法归入其他类型」的合法长期用途准备的，
+ * 没有累计时长限制，但需要在清单里写明 property，且上架时会被审核。
+ * 本应用是自用分发，specialUse 是正确选择。
  */
 class TtsServerService : Service() {
 
@@ -88,7 +99,12 @@ class TtsServerService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 androidx.core.app.ServiceCompat.startForeground(
                     this, NOTIF_ID, notif,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                    if (Build.VERSION.SDK_INT >= 35) {
+                        // Android 15+：specialUse 不受 dataSync 的 6 小时上限约束
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    } else {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    },
                 )
             } else {
                 startForeground(NOTIF_ID, notif)
@@ -140,6 +156,20 @@ class TtsServerService : Service() {
             .build()
     }
 
+    /**
+     * Android 15+ 的前台服务超时回调。
+     *
+     * 走到这里说明系统已经判定超时（dataSync 累计 6 小时等）。
+     * 不能在这里静默自杀 —— 用户会以为服务还在跑。
+     * 先更新通知说明原因，再有序退出。
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        runCatching {
+            refreshNotification(ok = false, port = NOTIF_PORT_FALLBACK)
+        }
+        shutdown()
+    }
+
     override fun onDestroy() {
         server?.stop()
         server = null
@@ -150,6 +180,7 @@ class TtsServerService : Service() {
         private const val CHANNEL_ID = "tts_server"
         private const val NOTIF_ID = 1001
         private const val SOCKET_READ_TIMEOUT = 300_000
+        private const val NOTIF_PORT_FALLBACK = 18080
         const val ACTION_STOP = "com.yg.aitthub.STOP_SERVER"
 
         /** 启动：一律用 startForegroundService（Android 8+ 强制） */

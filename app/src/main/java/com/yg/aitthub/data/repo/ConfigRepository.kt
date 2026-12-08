@@ -35,6 +35,48 @@ class ConfigRepository(context: Context) {
     private val _state = MutableStateFlow(load())
     val state: StateFlow<AppState> = _state.asStateFlow()
 
+    /**
+     * 索引层。
+     *
+     * 状态里有近 2000 条音色，而几乎每个页面每次重组都在做
+     * `voices.firstOrNull { it.configId == x && it.voiceId == y }` 这种线性扫描。
+     * 2000 条 × 每帧多次 × 每个可见列表项 = 滚动掉帧的主因。
+     *
+     * 这里在状态变化时重建索引（O(n) 一次），把查询降到 O(1)。
+     * 索引只在 persist 时重建，天然与状态同步，不存在失效问题。
+     */
+    @Volatile
+    private var voiceIndex: Map<String, List<VoiceRecord>> = emptyMap()
+
+    @Volatile
+    private var voiceByKey: Map<String, VoiceRecord> = emptyMap()
+
+    @Volatile
+    private var settingsIndex: Map<String, VoiceSettings> = emptyMap()
+
+    /**
+     * 索引版本号，每次重建 +1。
+     *
+     * 给 Compose 当 remember 的 key 用：状态对象是 data class，
+     * 直接拿 List<VoiceRecord> 当 key 会触发近 2000 条记录的深比较，
+     * 比查询本身贵得多。版本号是个 Int，比较是 O(1)。
+     */
+    @Volatile
+    var indexVersion: Int = 0
+        private set
+
+    init {
+        // 启动时也要建一次索引，否则首屏所有查询都走空索引
+        rebuildIndex(_state.value)
+    }
+
+    private fun rebuildIndex(s: AppState) {
+        indexVersion++
+        voiceIndex = s.voices.groupBy { it.configId }
+        voiceByKey = s.voices.associateBy { "${it.configId}\u0000${it.voiceId}" }
+        settingsIndex = s.settings.associateBy { "${it.configId}\u0000${it.voiceId}" }
+    }
+
     /** 落盘串行闸门 */
     private val persistMutex = kotlinx.coroutines.sync.Mutex()
 
@@ -65,6 +107,7 @@ class ConfigRepository(context: Context) {
         // rename 之后另一个协程写入就抛 FileNotFoundException 直接闪退。
         persistMutex.withLock {
             _state.value = newState
+            rebuildIndex(newState)
             // 写盘失败也不能让进程崩：内存态已经更新，下次改动会再写一次
             runCatching {
                 val tmp = File(file.parentFile, "state.json.tmp")
@@ -147,10 +190,15 @@ class ConfigRepository(context: Context) {
         )
     }
 
+    /** O(1) 取某配置下的音色（走索引，不再全表扫描） */
     fun voicesFor(configId: String, model: String? = null): List<VoiceRecord> {
-        val s = _state.value
-        return s.voices.filter { it.configId == configId && (model == null || it.model == model) }
+        val list = voiceIndex[configId] ?: return emptyList()
+        return if (model == null) list else list.filter { it.model == model }
     }
+
+    /** O(1) 按 (configId, voiceId) 取音色 */
+    fun voiceOf(configId: String, voiceId: String): VoiceRecord? =
+        voiceByKey["$configId\u0000$voiceId"]
 
     // ---------- 参数设置 ----------
 
@@ -162,11 +210,9 @@ class ConfigRepository(context: Context) {
         persist(cur.copy(settings = list))
     }
 
-    fun settingsFor(configId: String, voiceId: String): VoiceSettings? {
-        return _state.value.settings.firstOrNull {
-            it.configId == configId && it.voiceId == voiceId
-        }
-    }
+    /** O(1) 取音色参数 */
+    fun settingsFor(configId: String, voiceId: String): VoiceSettings? =
+        settingsIndex["$configId\u0000$voiceId"]
 
     // ---------- 当前选择 ----------
 

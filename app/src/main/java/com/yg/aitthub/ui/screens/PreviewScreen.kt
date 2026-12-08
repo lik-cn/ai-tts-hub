@@ -64,19 +64,16 @@ import com.yg.aitthub.tts.ProviderRegistry
 import com.yg.aitthub.ui.EmptyState
 import com.yg.aitthub.ui.components.ParamSlider
 import com.yg.aitthub.ui.components.GlassPanel
-import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.SoundWave
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.components.UnsupportedNote
 import com.yg.aitthub.ui.rememberMainViewModel
-import com.yg.aitthub.ui.theme.MonoStyle
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PreviewScreen(nav: NavController) {
     val vm = rememberMainViewModel()
-    val st by vm.state.collectAsStateWithLifecycle()
     val busy by vm.previewBusy.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val app = ctx.applicationContext as com.yg.aitthub.App
@@ -89,10 +86,9 @@ fun PreviewScreen(nav: NavController) {
         onDispose { player.stop() }
     }
 
-    val config = st.configs.firstOrNull { it.id == st.active.configId } ?: st.configs.firstOrNull()
-    val voice = st.voices.firstOrNull {
-        it.configId == config?.id && it.voiceId == st.active.voiceId
-    } ?: st.voices.firstOrNull { it.configId == config?.id }
+    val activeCtx = com.yg.aitthub.ui.rememberActiveContext()
+    val config = activeCtx.config
+    val voice = activeCtx.voice
 
     if (config == null || voice == null) {
         EmptyState("请先选择 API 与音色")
@@ -100,7 +96,7 @@ fun PreviewScreen(nav: NavController) {
     }
 
     val caps = ProviderRegistry.require(config.providerId).capabilities
-    val saved = st.settings.firstOrNull { it.configId == config.id && it.voiceId == voice.voiceId }
+    val saved = activeCtx.settings
 
     var text by remember {
         mutableStateOf("这是一段测试文本。你可以听出不同的语气与节奏，确认效果后再让阅读软件调用。")
@@ -299,11 +295,11 @@ fun PreviewScreen(nav: NavController) {
                                     if (independent) speed else globalSpeed,
                                 ),
                                 onChange = {
-                                    if (independent) {
-                                        speed = it
-                                    } else {
-                                        globalSpeed = it
-                                        app.repo.setGlobalSpeed(config.id, it)
+                                    if (independent) speed = it else globalSpeed = it
+                                },
+                                onChangeFinished = {
+                                    if (!independent) {
+                                        app.repo.setGlobalSpeed(config.id, globalSpeed)
                                     }
                                 },
                             )
