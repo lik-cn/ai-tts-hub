@@ -3,7 +3,6 @@ package com.yg.aitthub.tts.dialogue
 import com.yg.aitthub.data.model.DialogueLine
 import com.yg.aitthub.data.model.DialogueProgress
 import com.yg.aitthub.data.model.DialogueProject
-import com.yg.aitthub.data.model.DialogueSpeaker
 import com.yg.aitthub.data.model.LlmConfig
 import com.yg.aitthub.data.repo.ConfigRepository
 import com.yg.aitthub.tts.TtsEngine
@@ -16,7 +15,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.UUID
 
 /**
  * 对话播讲编排器。
@@ -100,16 +98,13 @@ class DialogueGenerator(
 
                 // 断点：这片已生成过就直接用
                 val lines = chunkCache[chunk.index] ?: run {
-                    val raw = llm.chat(
-                        cfg = llmConfig,
-                        apiKey = llmKey,
-                        systemPrompt = buildSystemPrompt(project, soundEffects),
-                        userPrompt = buildUserPrompt(chunk.text, isFirst = i == 0, isLast = chunk.isLast),
+                    val parsed = assignSpeakersForChunk(
+                        chunk = chunk,
+                        project = project,
+                        soundEffects = soundEffects,
+                        llmConfig = llmConfig,
+                        llmKey = llmKey,
                     )
-                    val parsed = TextChunker.parseScript(raw, speakerNames(project))
-                    if (parsed.isEmpty()) {
-                        throw TtsError.Parse("第 ${i + 1} 片没有解析出对话，模型返回：${raw.take(200)}")
-                    }
                     chunkCache[chunk.index] = parsed
                     parsed
                 }
@@ -241,146 +236,129 @@ class DialogueGenerator(
         }
     }
 
+    
     /**
-     * 只生成脚本，不合成音频。
-     * 用于「先看看 AI 写的对话什么样」再决定要不要花钱合成。
+     * 对一片原文做「说话人分配」，并强制校验内容不被改写。
+     *
+     * 分工：
+     * - AI 负责怎么切分、每句给谁、配什么情绪与音效（这才是"分配"）
+     * - 本地只做机械校验：所有台词拼回去必须等于原文，一个字都不能变
+     *
+     * 校验不过就带着差异重试一次；仍不过则直接报错，绝不静默接受被改写的文本。
      */
-    suspend fun generateScriptOnly(
+    private suspend fun assignSpeakersForChunk(
+        chunk: TextChunker.Chunk,
         project: DialogueProject,
-        sourceText: String,
+        soundEffects: List<com.yg.aitthub.data.model.SoundEffect>,
         llmConfig: LlmConfig,
         llmKey: String,
     ): List<DialogueLine> {
-        reset()
-        val chunks = TextChunker.split(sourceText, project.chunkSize)
-        if (chunks.isEmpty()) throw TtsError.BadRequest("文本为空")
+        val names = speakerNames(project)
+        var lastError: TextChunker.VerifyResult? = null
+        var lastRaw = ""
 
-        val all = mutableListOf<DialogueLine>()
-        chunks.forEachIndexed { i, chunk ->
-            currentCoroutineContext().ensureActive()
-            _progress.value = DialogueProgress(
-                "生成对话脚本", i, chunks.size, "第 ${i + 1}/${chunks.size} 片",
+        // 最多两次：第一次正常，第二次把差异喂回去让它修正
+        for (attempt in 0..1) {
+            val userPrompt = buildString {
+                if (attempt == 0) {
+                    appendLine("原文如下（请切分并分配说话人）：")
+                } else {
+                    appendLine("上一次你的输出改动了原文内容，这是不允许的。")
+                    appendLine("差异：${lastError?.describe()}")
+                    appendLine()
+                    appendLine("请重新处理。要求：每一个字的用词、顺序必须与原文完全一致，")
+                    appendLine("只允许在句子之间切分，允许去掉说话人标记与外层引号，")
+                    appendLine("绝对不能同义替换、增减词语、调整语序。")
+                    appendLine()
+                    appendLine("原文如下：")
+                }
+                appendLine("---")
+                append(chunk.text)
+                appendLine()
+                appendLine("---")
+            }
+
+            lastRaw = llm.chat(
+                cfg = llmConfig,
+                apiKey = llmKey,
+                systemPrompt = buildAssignPrompt(project, soundEffects),
+                userPrompt = userPrompt,
             )
-            val raw = llm.chat(
-                llmConfig, llmKey, buildSystemPrompt(project, emptyList<com.yg.aitthub.data.model.SoundEffect>()),
-                buildUserPrompt(chunk.text, isFirst = i == 0, isLast = chunk.isLast),
-            )
-            val parsed = TextChunker.parseScript(raw, speakerNames(project))
-            all += parsed
-            _script.value = all.toList()
+
+            val parsed = TextChunker.parseScript(lastRaw, names)
+            if (parsed.isEmpty()) continue
+
+            val check = TextChunker.verifyUnchanged(chunk.text, parsed)
+            if (check.ok) return parsed
+
+            lastError = check
         }
-        _progress.value = DialogueProgress("完成", chunks.size, chunks.size, "共 ${all.size} 句")
-        return all
-    }
 
-    private fun buildUserPrompt(text: String, isFirst: Boolean, isLast: Boolean): String {
-        return buildString {
-            if (isFirst) {
-                appendLine("这是全文的开头。请先用一两句话开场，点明今天聊的主题。")
-            } else {
-                appendLine("这是文章的中间片段。直接接着聊，不要重复开场白，不要总结全文。")
-            }
-            if (isLast) {
-                appendLine("这是最后一片，结尾可以简短收束。")
-            }
-            appendLine()
-            appendLine("原文如下：")
-            appendLine("---")
-            append(text)
-        }
-    }
-
-
-
-
-    /** 单个说话人解析后的音色与参数 */
-    private data class SpeakerAudio(
-        val config: com.yg.aitthub.data.model.ApiConfig,
-        val voice: com.yg.aitthub.data.model.VoiceRecord,
-        val params: com.yg.aitthub.tts.core.TtsParams,
-    )
-
-    /**
-     * 解析项目的说话人：
-     * - 多人模式：按 project.speakers 逐个查 config/voice/params
-     * - 双人模式：A/B 两个音色
-     * 返回 Map<说话人名, SpeakerAudio>
-     */
-    private fun resolveSpeakers(project: DialogueProject): Map<String, SpeakerAudio> {
-        val snap = repo.stateSnapshot()
-        val result = mutableMapOf<String, SpeakerAudio>()
-
-        if (project.isMulti) {
-            for (sp in project.speakers) {
-                val cfg = snap.configs.firstOrNull { it.id == sp.configId } ?: continue
-                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == sp.voiceId } ?: continue
-                val settings = repo.settingsFor(cfg.id, voice.voiceId)
-                result[sp.name] = SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
-            }
-        } else {
-            // 旧双人模式
-            fun resolve(configId: String, voiceId: String): SpeakerAudio? {
-                val cfg = snap.configs.firstOrNull { it.id == configId } ?: return null
-                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == voiceId } ?: return null
-                val settings = repo.settingsFor(cfg.id, voice.voiceId)
-                return SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
-            }
-            resolve(project.voiceAConfigId, project.voiceAVoiceId)?.let { result["A"] = it }
-            resolve(project.voiceBConfigId, project.voiceBVoiceId)?.let { result["B"] = it }
-        }
-        return result
-    }
-
-    /** 说话人名称列表，用于解析脚本 */
-    private fun speakerNames(project: DialogueProject): List<String> {
-        return if (project.isMulti) {
-            project.speakers.map { it.name }
-        } else {
-            listOf("A", "B")
-        }
+        // 两轮都没通过：抛错并把差异摆出来，让用户看到到底改了什么
+        throw TtsError.Parse(
+            "AI 改写了原文，已阻止。${lastError?.describe() ?: "无法解析输出"}\n" +
+                    "模型输出片段：${lastRaw.take(300)}"
+        )
     }
 
     /**
-     * 动态构造 system prompt。
-     * 多人模式：注入用户填的角色名，旁白职责，其余交给 AI 按内容分配。
-     * 双人模式：用原来的固定提示词。
+     * 分配模式的 system prompt。
+     *
+     * 关键措辞：
+     * - 明确它只做「切分 + 分配」，不是作者
+     * - 明确禁止同义替换（这是模型最常犯的"润色"）
+     * - 允许的编辑只有：切句、加说话人前缀、加情绪/音效标记、去掉外层引号
      */
-    private fun buildSystemPrompt(
+    private fun buildAssignPrompt(
         project: DialogueProject,
         soundEffects: List<com.yg.aitthub.data.model.SoundEffect>,
     ): String {
-        if (!project.isMulti) return SYSTEM_PROMPT
-
         val narrator = project.narrator()?.name ?: "旁白"
         val roles = project.speakers.map { it.name }
         val roleList = roles.joinToString("、") { "「$it」" }
 
         return buildString {
-            appendLine("你是一位播客编剧。把用户给的文字材料改写成多人对话脚本。")
+            appendLine("你是朗读脚本的「说话人分配器」，职责是把原文切分并分配给不同说话人。")
+            appendLine("你不是作者，不允许创作、润色、改写。")
             appendLine()
-            appendLine("可选说话人只有这些：$roleList")
+            appendLine("【硬性约束：原文一个字都不能改】")
+            appendLine("1. 你必须逐字照抄原文，用词、语序、标点都要保持原样")
+            appendLine("2. 严禁同义替换（例如把「很冷」写成「十分寒冷」）、严禁增删任何词语")
+            appendLine("3. 唯一允许的编辑是：在句子之间切分、在行首加「说话人: 」、")
+            appendLine("   在说话人后面加情绪/音效标记、去掉句子最外层的引号")
+            appendLine("4. 「林昭说：」「老陈问：」「他说，」这类引导语必须原样保留，")
+            appendLine("   不要删掉它们 —— 把引导语连同后面的引号交给旁白念，")
+            appendLine("   引号内的对话内容交给对应角色")
+            appendLine("5. 把所有台词按顺序连起来，去掉说话人标记与标记符号后，")
+            appendLine("   必须与原文完全相同（一个字都不能少，也不能多）")
             appendLine()
-            appendLine("规则：")
-            appendLine("1. 只输出对话，每行以「说话人名: 」或「说话人名：[情绪] 」开头，不要旁白说明、标题、markdown 标记")
-            appendLine("2. 「$narrator」是旁白：负责叙述背景、场景过渡、小结升华，不参与角色对白")
-            appendLine("3. 其他说话人是角色：你根据内容自行决定谁开口、说什么、怎么说，不用用户预设人设")
-            appendLine("4. 每个角色都要有机会发言，但不必每片都出现全部角色")
-            appendLine("5. 口语化，像真人聊天，可以有「对」「嗯」「确实」这类语气词")
-            appendLine("6. 严格基于原文信息，不要编造原文没有的事实、数据、人名")
-            appendLine("7. 一段文字大约 6-16 轮对话，不要过长")
-            appendLine("8. 每句台词前用方括号标注情绪，从下列选一个：${Emotion.promptList()}")
+            appendLine("可选说话人：$roleList")
             appendLine()
-            appendLine("情绪标注规则：提问好奇→自然/惊讶，讲解陈述→自然/严肃，举例描述→开心/兴奋，转折警告→严肃，收尾安慰→温柔，紧张悬念→耳语。")
+            appendLine("输出格式：每行一条")
+            appendLine("  说话人: 原文内容")
+            appendLine("  说话人: [情绪] 原文内容")
+            appendLine("  说话人: [情绪][音效:名字] 原文内容")
+            appendLine()
+            appendLine("分配规则：")
+            appendLine("1. 「$narrator」是旁白：叙述、描写、交代背景、引号之外的叙述性语句都给它")
+            appendLine("2. 其他说话人是角色：引号内的直接引语、对话内容分配给角色")
+            appendLine("3. 你可以自行决定在哪里切句，但切分后的文本拼接起来必须还原原文")
+            appendLine("4. 每个角色不必都出现，按内容需要分配")
+            appendLine("5. 情绪从下列选一个：${Emotion.promptList()}")
             appendLine()
             if (soundEffects.isNotEmpty()) {
-                appendLine("9. 音效标注：")
+                appendLine("音效标注规则：")
                 append(SoundPromptBuilder.build(soundEffects))
+                appendLine()
             }
+            val other = roles.firstOrNull { it != narrator } ?: "角色一"
+            appendLine("输出示例 —— 原文是：那年冬天特别冷。老陈说：\"风太大了。\"")
+            appendLine("$narrator: [自然] 那年冬天特别冷。")
+            appendLine("$narrator: [自然] 老陈说：")
+            appendLine("$other: [严肃] 风太大了。")
             appendLine()
-            appendLine("输出示例：")
-            appendLine("$narrator: [自然][音效:风声] 今天我们聊聊一个有意思的话题。")
-            appendLine("${roles.firstOrNull { it != narrator } ?: "角色一"}: [惊讶] 等等，这是真的吗？")
-            appendLine("${roles.firstOrNull { it != narrator } ?: "角色一"}: [开心] 是的，而且比想象中更有趣。")
+            appendLine("注意：把三行台词连起来是「那年冬天特别冷。老陈说：风太大了。」，")
+            appendLine("与原文字字相同。引导语「老陈说：」保留了，只是交给了旁白。")
         }
     }
 
@@ -520,75 +498,4 @@ class DialogueGenerator(
         Emotion.WHISPER -> "用接近耳语的轻声"
     }
 
-    companion object {
-        private val SYSTEM_PROMPT = """
-你是一位播客编剧。把用户给的文字材料改写成两位主持人 A 和 B 的对话脚本。
-
-要求：
-1. 只输出对话，每行以「A: 」或「B: 」开头，不要任何旁白、标题、markdown 标记
-2. A 负责提问、引导、追问、抛出观众会有的疑问
-3. B 负责解答、展开、举例、补充细节
-4. 口语化，像真人聊天，可以有「对」「嗯」「确实」这类语气词
-5. 严格基于原文信息，不要编造原文没有的事实、数据、人名
-6. 一段文字大约 6-14 轮对话，不要过长
-7. 不要出现「主持人」「旁白」「（笑）」这类标注
-8. 每句台词前用方括号标注这句话应有的情绪，从下列选一个：
-   自然、开心、悲伤、愤怒、恐惧、惊讶、兴奋、温柔、严肃、耳语
-
-情绪标注规则：
-- 根据这句话的内容和语境判断，不要每句都用「自然」
-- 提问、好奇、疑惑 → 自然或惊讶
-- 讲解、陈述事实 → 自然或严肃
-- 举例、生动描述 → 开心或兴奋
-- 转折、警告、强调 → 严肃
-- 收尾、安慰 → 温柔
-- 紧张、悬念 → 耳语或恐惧
-
-输出示例：
-A: [自然] 你有没有想过，为什么天空是蓝色的？
-B: [开心] 这个问题的答案其实挺有意思的，跟光的散射有关。
-A: [惊讶] 散射？能具体说说吗？
-B: [严肃] 简单讲，阳光穿过大气层时，波长较短的蓝光更容易被空气分子打散。
-A: [温柔] 原来如此，所以傍晚会变红。
-B: [兴奋] 对，那时候光要穿过更厚的大气层，蓝光被散射光了。
-""".trimIndent()
-
-        fun newProject(
-            title: String,
-            sourceText: String,
-            configA: String, voiceA: String,
-            configB: String, voiceB: String,
-            chunkSize: Int = 1800,
-            autoEmotion: Boolean = true,
-        ) = DialogueProject(
-            id = UUID.randomUUID().toString(),
-            title = title,
-            sourceText = sourceText,
-            voiceAConfigId = configA,
-            voiceAVoiceId = voiceA,
-            voiceBConfigId = configB,
-            voiceBVoiceId = voiceB,
-            chunkSize = chunkSize,
-            autoEmotion = autoEmotion,
-        )
-
-        /**
-         * 创建多人对话项目：旁白 + N 个角色。
-         * 用户只提供名称和音色，AI 按内容分配台词。
-         */
-        fun newMultiProject(
-            title: String,
-            sourceText: String,
-            speakers: List<DialogueSpeaker>,
-            chunkSize: Int = 1800,
-            autoEmotion: Boolean = true,
-        ) = DialogueProject(
-            id = UUID.randomUUID().toString(),
-            title = title,
-            sourceText = sourceText,
-            speakers = speakers,
-            chunkSize = chunkSize,
-            autoEmotion = autoEmotion,
-        )
-    }
 }

@@ -43,8 +43,7 @@ object TextChunker {
         return chunks.mapIndexed { i, s -> Chunk(i, s, i == chunks.lastIndex) }
     }
 
-    private fun findCutPoint(window: String): Int {
-        val para = window.lastIndexOf("\n\n")
+    private fun findCutPoint(window: String): Int {        val para = window.lastIndexOf("\n\n")
         if (para > window.length * 0.5) return para + 2
 
         val line = window.lastIndexOf('\n')
@@ -69,7 +68,76 @@ object TextChunker {
     /** 音效标记：[音效:雷声] / [音效:飓风/提前] */
     private val soundTagRegex = Regex("""\[音效[:：]\s*([^\]]+)\]""")
 
-    /**
+    
+/**
+     * 原文一致性校验。
+     *
+     * 目的：确认 AI 只是「分配给谁」，没有改写内容。
+     *
+     * 判定方式：把所有台词按顺序拼起来，去掉空白与标点后，
+     * 必须与原文同法归一化的结果一致。
+     *
+     * 为什么连标点也要去掉再比：
+     * AI 有时会把「,」写成「，」、把引号换一种写法。这属于格式差异，
+     * 不该算改内容。但任何**文字**的增删改都会导致长度或字符不一致，
+     * 一定能被抓到。
+     */
+    fun verifyUnchanged(original: String, lines: List<DialogueLine>): VerifyResult {
+        val originalNorm = normalizeForCompare(original)
+        val joinedNorm = normalizeForCompare(lines.joinToString("") { it.text })
+
+        if (originalNorm == joinedNorm) {
+            return VerifyResult(ok = true)
+        }
+
+        // 找出第一个分歧位置，方便用户/日志定位
+        val minLen = minOf(originalNorm.length, joinedNorm.length)
+        var diffAt = minLen
+        for (i in 0 until minLen) {
+            if (originalNorm[i] != joinedNorm[i]) { diffAt = i; break }
+        }
+        val ctxStart = (diffAt - 12).coerceAtLeast(0)
+        val origCtx = originalNorm.substring(ctxStart, (diffAt + 24).coerceAtMost(originalNorm.length))
+        val outCtx = joinedNorm.substring(ctxStart, (diffAt + 24).coerceAtMost(joinedNorm.length))
+
+        return VerifyResult(
+            ok = false,
+            originalLength = originalNorm.length,
+            outputLength = joinedNorm.length,
+            divergeAt = diffAt,
+            originalContext = origCtx,
+            outputContext = outCtx,
+        )
+    }
+
+    data class VerifyResult(
+        val ok: Boolean,
+        val originalLength: Int = 0,
+        val outputLength: Int = 0,
+        val divergeAt: Int = 0,
+        val originalContext: String = "",
+        val outputContext: String = "",
+    ) {
+        /** 一句话描述差异，给错误提示用 */
+        fun describe(): String {
+            if (ok) return "一致"
+            val delta = outputLength - originalLength
+            val sign = if (delta > 0) "+" else ""
+            return "文本被改写：原文 ${originalLength} 字，输出 ${outputLength} 字（${sign}${delta}）。" +
+                    "分歧处原文「${originalContext}」，输出「${outputContext}」"
+        }
+    }
+
+    /** 归一化：只保留文字与数字，用于宽松比对 */
+    private fun normalizeForCompare(s: String): String {
+        val sb = StringBuilder(s.length)
+        for (c in s) {
+            if (c.isLetterOrDigit()) sb.append(c)
+        }
+        return sb.toString()
+    }
+
+/**
      * 解析脚本。
      *
      * @param raw AI 返回的脚本文本
@@ -99,7 +167,10 @@ object TextChunker {
             }
         }
 
-        return lines.filter { it.text.trim().length > 1 }
+        // 只丢掉完全空的行。
+        // 原来会过滤长度 <=1 的行（如「好。」的单字台词），
+        // 那会导致原文丢字，而现在有 verifyUnchanged 兜底，丢字会被判为改写。
+        return lines.filter { it.text.trim().isNotEmpty() }
     }
 
     private fun parseLine(line: String, names: List<String>): DialogueLine? {

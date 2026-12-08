@@ -267,7 +267,7 @@ fun DialogueScreen(nav: NavController) {
 
                         if (multiMode) {
                             Text(
-                                "旁白唯一，角色不限数量。你只填名字、选音色，谁说什么由 AI 根据内容决定。",
+                                "旁白唯一，角色不限数量。你只填名字、选音色，AI 只负责切分与分配，原文一字不改；若检测到改写会自动阻止并重试。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
