@@ -128,17 +128,19 @@ class MusicPlayer(private val context: Context) {
 
     private fun playTrack(track: MusicTrack) {
         stopInternal()
+        // 全局互斥：页面各自 new 了 MusicPlayer 时，先掐掉别的实例，
+        // 否则两个 MediaPlayer 同时出声 = 几首歌一起放。
+        activeInstance?.takeIf { it !== this }?.let { other ->
+            runCatching { other.stop() }
+        }
+        activeInstance = this
         try {
             val p = MediaPlayer().apply {
                 setDataSource(context, Uri.parse(track.uri))
                 setVolume(volume, volume)
                 setOnCompletionListener {
-                    if (_asBackground.value) {
-                        // 背景音乐：自动下一首
-                        advance(manual = false)
-                    } else {
-                        advance(manual = false)
-                    }
+                    // 单曲模式：自动结束重播同一首；其他模式顺延下一首
+                    advance(manual = false)
                 }
                 setOnErrorListener { _, _, _ ->
                     _playing.value = false
@@ -249,6 +251,13 @@ class MusicPlayer(private val context: Context) {
 
     fun release() {
         stopInternal()
+        if (activeInstance === this) activeInstance = null
         scope.cancel()
+    }
+
+    companion object {
+        /** 当前真正在出声的实例。同一时刻只允许一个，避免叠加播放。 */
+        @Volatile
+        private var activeInstance: MusicPlayer? = null
     }
 }

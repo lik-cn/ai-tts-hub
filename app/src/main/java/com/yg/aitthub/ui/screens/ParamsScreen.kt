@@ -32,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +49,6 @@ import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
-import kotlinx.coroutines.launch
 import com.yg.aitthub.ui.theme.MonoStyle
 import kotlin.math.roundToInt
 
@@ -60,7 +58,6 @@ fun ParamsScreen(nav: NavController) {
     val vm = rememberMainViewModel()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val app = ctx.applicationContext as com.yg.aitthub.App
-    val scope = rememberCoroutineScope()
     val st by vm.state.collectAsStateWithLifecycle()
 
     val config = st.configs.firstOrNull { it.id == st.active.configId } ?: st.configs.firstOrNull()
@@ -224,9 +221,8 @@ fun ParamsScreen(nav: NavController) {
                                 display = String.format("%.2fx", globalSpeed),
                                 onChange = {
                                     globalSpeed = it
-                                    scope.launch {
-                                        app.repo.upsertConfig(config.copy(globalSpeed = it), null)
-                                    }
+                                    // 内存即时生效 + 400ms 防抖落盘，避免每帧写盘导致崩溃
+                                    app.repo.setGlobalSpeed(config.id, it)
                                 },
                             )
 
@@ -264,7 +260,16 @@ fun ParamsScreen(nav: NavController) {
                                     "%.2fx",
                                     if (independentSpeed) speed else globalSpeed,
                                 ),
-                                onChange = { speed = it },
+                                onChange = {
+                                    // 不勾独立时，这个滑块操作的就是全局语速，
+                                    // 否则拖动改的是看不见的 speed，显示值不动 = 像坏了
+                                    if (independentSpeed) {
+                                        speed = it
+                                    } else {
+                                        globalSpeed = it
+                                        app.repo.setGlobalSpeed(config.id, it)
+                                    }
+                                },
                             )
                         } else {
                             NotSupported("该厂商无独立语速参数")

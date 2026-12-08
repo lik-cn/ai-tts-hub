@@ -399,21 +399,48 @@ class DialogueGenerator(
 
     /**
      * 把背景音乐铺到整条音频底下。
-     * 从音乐池按顺序取第一首，循环拉伸到覆盖人声长度。
+     *
+     * 只取一首（按模式选），循环铺满人声长度；
+     * 循环接缝处做交叉淡化，否则「咔嚓」一下会被听成换了首歌。
+     * 解码失败自动换下一首，避免整段没声音。
      */
     private fun mixBackgroundMusic(voiceWav: ByteArray): ByteArray? {
         val m = repo.stateSnapshot().bgm
         if (!m.config.enabled || m.tracks.isEmpty()) return null
 
         val voicePcm = com.yg.aitthub.audio.AudioMixer.wavToPcm(voiceWav) ?: return null
-        val bgmPcm = com.yg.aitthub.audio.AudioMixer.decodeToPcm(
-            appContextForDecode, m.tracks[0].uri,
-        ) ?: return null
 
-        // BGM 循环铺满人声长度
-        val padded = ShortArray(voicePcm.size) { i ->
-            bgmPcm[i % bgmPcm.size]
+        // 按播放模式挑一首；解不出来的依次往后试
+        val ordered = when (m.config.mode) {
+            com.yg.aitthub.data.model.PlayMode.RANDOM -> m.tracks.shuffled()
+            com.yg.aitthub.data.model.PlayMode.SINGLE -> m.tracks.take(1)
+            else -> m.tracks
         }
+        var bgmPcm: ShortArray? = null
+        for (t in ordered) {
+            bgmPcm = com.yg.aitthub.audio.AudioMixer.decodeToPcm(appContextForDecode, t.uri)
+            if (bgmPcm != null && bgmPcm.isNotEmpty()) break
+            bgmPcm = null
+        }
+        val track = bgmPcm ?: return null
+        if (track.isEmpty()) return null
+
+        // 循环铺满，接缝做 120ms 交叉淡化
+        val fade = (com.yg.aitthub.audio.AudioMixer.TARGET_RATE * 0.12f).toInt()
+            .coerceAtMost(track.size / 2)
+        val padded = ShortArray(voicePcm.size)
+        for (i in padded.indices) {
+            val pos = i % track.size
+            var v = track[pos].toFloat()
+            // 接近曲尾时，把开头的声音叠进来做交叉淡化
+            if (fade > 0 && pos >= track.size - fade) {
+                val k = (pos - (track.size - fade)).toFloat() / fade
+                val head = track[(pos - (track.size - fade)).coerceIn(0, track.size - 1)]
+                v = v * (1f - k) + head * k
+            }
+            padded[i] = v.toInt().coerceIn(-32768, 32767).toShort()
+        }
+
         val mixed = com.yg.aitthub.audio.AudioMixer.mix(
             listOf(voicePcm to 1.0f, padded to m.config.bgmVolume)
         )

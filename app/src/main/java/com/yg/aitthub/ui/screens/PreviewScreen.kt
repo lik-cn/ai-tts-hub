@@ -79,6 +79,7 @@ fun PreviewScreen(nav: NavController) {
     val st by vm.state.collectAsStateWithLifecycle()
     val busy by vm.previewBusy.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
+    val app = ctx.applicationContext as com.yg.aitthub.App
 
     val player = remember { PreviewPlayer(ctx.cacheDir) }
     var playing by remember { mutableStateOf(false) }
@@ -105,6 +106,12 @@ fun PreviewScreen(nav: NavController) {
         mutableStateOf("这是一段测试文本。你可以听出不同的语气与节奏，确认效果后再让阅读软件调用。")
     }
     var speed by remember(voice.voiceId) { mutableStateOf(saved?.speed ?: 1.0f) }
+    // 不勾「独立调整」时语速由全局值决定，这里必须跟着全局走，
+    // 否则预览页拖滑块改的是看不见的 speed，听感毫无变化。
+    var independent by remember(voice.voiceId) {
+        mutableStateOf(saved?.independentSpeed ?: false)
+    }
+    var globalSpeed by remember(config.id) { mutableStateOf(config.globalSpeed) }
     var pitch by remember(voice.voiceId) { mutableStateOf(saved?.pitch ?: 1.0f) }
     var volume by remember(voice.voiceId) { mutableStateOf(saved?.volume ?: 0.5f) }
     var emotion by remember(voice.voiceId) { mutableStateOf(saved?.emotionOrNull()) }
@@ -116,6 +123,7 @@ fun PreviewScreen(nav: NavController) {
         configId = config.id,
         voiceId = voice.voiceId,
         speed = speed,
+        independentSpeed = independent,
         pitch = pitch,
         volume = volume,
         emotionKey = emotion?.key,
@@ -283,11 +291,21 @@ fun PreviewScreen(nav: NavController) {
                     GlassPanel {
                         if (caps.speed) {
                             ParamSlider(
-                                label = "语速",
-                                value = speed,
+                                label = if (independent) "语速（独立）" else "语速（全局）",
+                                value = if (independent) speed else globalSpeed,
                                 range = caps.speedRange,
-                                display = String.format("%.2fx", speed),
-                                onChange = { speed = it },
+                                display = String.format(
+                                    "%.2fx",
+                                    if (independent) speed else globalSpeed,
+                                ),
+                                onChange = {
+                                    if (independent) {
+                                        speed = it
+                                    } else {
+                                        globalSpeed = it
+                                        app.repo.setGlobalSpeed(config.id, it)
+                                    }
+                                },
                             )
                         }
                         if (caps.emotions != null) {

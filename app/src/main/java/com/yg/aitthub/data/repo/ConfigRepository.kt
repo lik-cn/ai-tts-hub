@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -25,10 +27,22 @@ class ConfigRepository(context: Context) {
 
     private val file = File(context.filesDir, "state.json")
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
+    // 落盘用紧凑格式：prettyPrint 会让几 MB 的状态膨胀一倍，
+    // 高频保存时序列化开销和 GC 压力都很可观。
+    private val compactJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     val secrets = SecretStore(context)
 
     private val _state = MutableStateFlow(load())
     val state: StateFlow<AppState> = _state.asStateFlow()
+
+    /** 落盘串行闸门 */
+    private val persistMutex = kotlinx.coroutines.sync.Mutex()
+
+    /** 语速这类高频改动的防抖任务 */
+    private var debounceJob: kotlinx.coroutines.Job? = null
+    private val ioScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
+    )
 
     private fun load(): AppState {
         if (!file.exists()) return AppState()
@@ -47,12 +61,38 @@ class ConfigRepository(context: Context) {
     }
 
     private suspend fun persist(newState: AppState) = withContext(Dispatchers.IO) {
-        _state.value = newState
-        val tmp = File(file.parentFile, "state.json.tmp")
-        tmp.writeText(json.encodeToString(AppState.serializer(), newState))
-        if (!tmp.renameTo(file)) {
-            file.writeText(tmp.readText())
-            tmp.delete()
+        // 串行化：滑块拖动会高频调用，多个协程同时写 state.json.tmp 会互相踩，
+        // rename 之后另一个协程写入就抛 FileNotFoundException 直接闪退。
+        persistMutex.withLock {
+            _state.value = newState
+            // 写盘失败也不能让进程崩：内存态已经更新，下次改动会再写一次
+            runCatching {
+                val tmp = File(file.parentFile, "state.json.tmp")
+                tmp.writeText(compactJson.encodeToString(AppState.serializer(), newState))
+                if (!tmp.renameTo(file)) {
+                    file.writeText(tmp.readText())
+                    tmp.delete()
+                }
+            }.onFailure {
+                android.util.Log.e("ConfigRepository", "状态落盘失败", it)
+            }
+        }
+    }
+
+    /**
+     * 只改全局语速：内存里立刻生效（合成/试听马上读到），
+     * 落盘做 400ms 防抖，避免拖动滑块每帧写一次磁盘。
+     */
+    fun setGlobalSpeed(configId: String, value: Float) {
+        val cur = _state.value
+        val configs = cur.configs.map {
+            if (it.id == configId) it.copy(globalSpeed = value) else it
+        }
+        _state.value = cur.copy(configs = configs)
+        debounceJob?.cancel()
+        debounceJob = ioScope.launch {
+            kotlinx.coroutines.delay(400)
+            persist(_state.value)
         }
     }
 

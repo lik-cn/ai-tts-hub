@@ -197,6 +197,118 @@ object AudioMixer {
         return out
     }
 
+    /**
+     * 时间伸缩（WSOLA）：改变语速但不变调。
+     *
+     * 为什么需要它：MultiTTS 转发器的 /forward 接口虽然收 speed/volume/pitch，
+     * 但实测被完全忽略（speed=0 与 speed=100 返回的音频时长、字节数一致），
+     * 所以语速只能在本地用 DSP 补偿。
+     *
+     * @param factor > 1 加快（时长变短），< 1 放慢（时长变长），1.0 原样返回
+     */
+    fun timeStretch(src: ShortArray, factor: Float): ShortArray {
+        if (src.isEmpty() || factor <= 0f) return src
+        if (factor in 0.98f..1.02f) return src
+
+        val n = 1024                                      // 分析窗长
+        val hs = n / 2                                    // 合成跳距
+        val ha = (hs / factor).toInt().coerceAtLeast(1)   // 分析跳距
+        val tol = n / 4                                   // 相似度搜索容差
+
+        // Hann 窗
+        val win = FloatArray(n) { i ->
+            (0.5 - 0.5 * kotlin.math.cos(2.0 * Math.PI * i / n)).toFloat()
+        }
+
+        val targetLen = (src.size / factor).toInt().coerceAtLeast(1)
+        val out = ShortArray(targetLen)
+
+        // 只保留一个窗长的累加缓冲，按 hs 滑动复用。
+        // 整段缓冲对几分钟的文本要几十 MB，低端机会 OOM。
+        val acc = FloatArray(n)
+        val wsum = FloatArray(n)
+        var base = 0
+
+        var prev: ShortArray? = null
+        var k = 0
+        var pos = 0
+
+        while (pos + n + tol < src.size) {
+            // 在 pos 附近找与上一帧尾部最相似的起点，保证相位连续
+            var best = pos
+            val p = prev
+            if (p != null) {
+                var bestScore = Long.MIN_VALUE
+                var d = -tol
+                while (d <= tol) {
+                    val c = pos + d
+                    if (c < 0 || c + hs >= src.size) { d += 4; continue }
+                    var s = 0L
+                    var i = 0
+                    while (i < hs) {
+                        s += src[c + i].toLong() * p[i].toLong()
+                        i += 4
+                    }
+                    if (s > bestScore) { bestScore = s; best = c }
+                    d += 4
+                }
+            }
+
+            val outBase = k * hs
+            // 缓冲窗口跟不上了：先把前面已定稿的部分吐出，再把缓冲左移
+            val shift = outBase - base
+            if (shift > 0) {
+                for (i in 0 until shift) {
+                    val o = base + i
+                    if (o >= targetLen) break
+                    val w = wsum[i]
+                    out[o] = (if (w > 1e-6f) acc[i] / w else 0f)
+                        .coerceIn(-32768f, 32767f).toInt().toShort()
+                }
+                val keep = n - shift
+                for (j in 0 until keep) {
+                    acc[j] = acc[j + shift]
+                    wsum[j] = wsum[j + shift]
+                }
+                for (j in keep until n) {
+                    acc[j] = 0f
+                    wsum[j] = 0f
+                }
+                base = outBase
+            }
+
+            for (i in 0 until n) {
+                acc[i] += src[best + i] * win[i]
+                wsum[i] += win[i]
+            }
+
+            prev = ShortArray(hs) { src[minOf(best + hs + it, src.size - 1)] }
+            k++
+            pos += ha
+        }
+
+        // 收尾：把缓冲里剩下的全部写出
+        for (i in 0 until n) {
+            val o = base + i
+            if (o >= targetLen) break
+            val w = wsum[i]
+            out[o] = (if (w > 1e-6f) acc[i] / w else 0f)
+                .coerceIn(-32768f, 32767f).toInt().toShort()
+        }
+        return out
+    }
+
+    /** 线性增益（就地生成新数组），用于本地补偿厂商忽略的音量参数 */
+    fun applyGain(src: ShortArray, gain: Float): ShortArray {
+        if (gain == 1f) return src
+        val g = gain.coerceIn(0f, 2f)
+        val out = ShortArray(src.size)
+        for (i in src.indices) {
+            out[i] = (src[i] * g).coerceIn(-32768f, 32767f).toInt().toShort()
+        }
+        return out
+    }
+
     /** 把 PCM 转成 WAV 字节 */
     fun toWav(pcm: ShortArray): ByteArray {
         val dataSize = pcm.size * 2
@@ -265,6 +377,10 @@ object AudioMixer {
                 ((b[off + 1].toInt() and 0xFF) shl 8) or
                 ((b[off + 2].toInt() and 0xFF) shl 16) or
                 ((b[off + 3].toInt() and 0xFF) shl 24)
+
+    /** 公开的重采样入口（变采样率，用于本地变调） */
+    fun resample(src: ShortArray, fromRate: Int, toRate: Int): ShortArray =
+        resampleShorts(src, fromRate, toRate)
 
     private fun resampleShorts(src: ShortArray, fromRate: Int, toRate: Int): ShortArray {
         if (fromRate == toRate || fromRate <= 0) return src

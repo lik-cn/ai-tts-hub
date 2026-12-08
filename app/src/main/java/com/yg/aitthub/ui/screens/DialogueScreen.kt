@@ -23,8 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.yg.aitthub.audio.MusicPlayer
 import com.yg.aitthub.audio.PreviewPlayer
 import com.yg.aitthub.data.io.TextImporter
 import com.yg.aitthub.data.model.DialogueLine
@@ -92,17 +89,12 @@ fun DialogueScreen(nav: NavController) {
     val result by gen.result.collectAsStateWithLifecycle()
 
     val player = remember { PreviewPlayer(ctx.cacheDir) }
-    // 背景音乐播放器：与主音频并存，由音量差区分层次
-    val bgm = remember { MusicPlayer(ctx) }
     var playing by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     var hasAudio by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
-        onDispose {
-            player.stop()
-            bgm.release()
-        }
+        onDispose { player.stop() }
     }
 
     val scope = rememberCoroutineScope()
@@ -550,24 +542,17 @@ fun DialogueScreen(nav: NavController) {
                                         // 暂停后继续，从当前位置播
                                         player.resume(); playing = true; paused = false
                                     } else {
+                                        // 注意：背景音乐已经在合成阶段混进这条音频（DialogueGenerator
+                                        // 的 mixBackgroundMusic），这里绝不能再起一个实时播放器，
+                                        // 否则两套 BGM 叠加 = 几首歌同时响。
                                         runCatching {
                                             player.play(
                                                 com.yg.aitthub.tts.core.TtsAudio(audio, "audio/wav")
                                             ) {
                                                 playing = false
-                                                bgm.fadeOutAndStop()
                                             }
                                             playing = true
                                             paused = false
-                                            // 启动背景音乐（仅在开启且池非空时）
-                                            val m = app.repo.bgmSnapshot()
-                                            if (m.config.enabled && m.tracks.isNotEmpty()) {
-                                                bgm.startAsBgm(
-                                                    tracks = m.tracks,
-                                                    mode = m.config.mode,
-                                                    volume = m.config.bgmVolume,
-                                                )
-                                            }
                                         }
                                     }
                                 },
@@ -575,7 +560,6 @@ fun DialogueScreen(nav: NavController) {
                             )
                             IconButton(onClick = {
                                 player.stop(); playing = false; paused = false
-                                bgm.fadeOutAndStop()
                             }) {
                                 Icon(Icons.Filled.Stop, "停止")
                             }

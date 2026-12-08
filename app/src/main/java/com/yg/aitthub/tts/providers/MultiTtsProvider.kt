@@ -135,7 +135,59 @@ class MultiTtsProvider : TtsProvider {
             ?: "audio/mpeg"
 
         onProgress?.invoke(1f)
-        TtsAudio(resp.bytes, mime)
+
+        // 实测：转发器虽然收 speed/volume/pitch，但三个参数全部被忽略
+        // （speed=0 与 speed=100 返回的音频时长/字节数完全一致）。
+        // 所以语速、音调、音量必须在本地用 DSP 补偿，否则滑块形同虚设。
+        val processed = compensateLocally(resp.bytes, mime, params)
+        // 本地补偿后一定是 WAV，MIME 必须跟着改，
+        // 否则下游按 mp3 解析 WAV 会变成呲呲噪音。
+        val outMime = if (processed !== resp.bytes) "audio/wav" else mime
+        TtsAudio(processed, outMime)
+    }
+
+    /**
+     * 本地补偿被转发器忽略的 speed / pitch / volume。
+     * 只处理 WAV/PCM（能无损解析）；mp3 等压缩格式原样返回。
+     */
+    private fun compensateLocally(
+        bytes: ByteArray,
+        mime: String,
+        params: TtsParams,
+    ): ByteArray {
+        val isWav = mime.contains("wav") || mime.contains("pcm") ||
+            (bytes.size > 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF")
+        if (!isWav) return bytes
+
+        // 三个参数都是默认值时不碰音频，省掉一次解码 + 重编码
+        val gain = (params.volume / 0.5f).coerceIn(0f, 2f)
+        val noPitch = params.pitch in 0.98f..1.02f
+        val noSpeed = params.speed in 0.98f..1.02f
+        val noGain = gain in 0.98f..1.02f
+        if (noPitch && noSpeed && noGain) return bytes
+
+        var pcm = com.yg.aitthub.audio.AudioMixer.wavToPcm(bytes) ?: return bytes
+
+        // 音调：先按倍率抽稀（变短=变高），再用时间伸缩把时长拉回原长
+        if (!noPitch) {
+            val rate = com.yg.aitthub.audio.AudioMixer.TARGET_RATE
+            pcm = com.yg.aitthub.audio.AudioMixer.resample(
+                pcm, (rate * params.pitch).toInt().coerceAtLeast(4000), rate,
+            )
+            pcm = com.yg.aitthub.audio.AudioMixer.timeStretch(pcm, 1f / params.pitch)
+        }
+
+        // 语速：时间伸缩，不变调
+        if (!noSpeed) {
+            pcm = com.yg.aitthub.audio.AudioMixer.timeStretch(pcm, params.speed)
+        }
+
+        // 音量：0.5 视为原始电平
+        if (!noGain) {
+            pcm = com.yg.aitthub.audio.AudioMixer.applyGain(pcm, gain)
+        }
+
+        return com.yg.aitthub.audio.AudioMixer.toWav(pcm)
     }
 
     /** 判定是否为音效：目录名/名称/描述含音效特征 */
