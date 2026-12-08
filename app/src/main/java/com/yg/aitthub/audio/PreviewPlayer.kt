@@ -74,10 +74,12 @@ class PreviewPlayer(private val cacheDir: File) {
                     .build()
             )
             setOnPreparedListener {
-                // 准备完成才真正出声，避免主线程卡顿
-                isPreparing = false
+                // 准备完成才真正出声，避免主线程卡顿。
+                // 这里必须显式写 this@PreviewPlayer：lambda 参数 it 是 MediaPlayer，
+                // 直接写 isPlaying 会解析到 MediaPlayer 的只读同名属性上。
+                this@PreviewPlayer.isPreparing = false
                 runCatching { it.start() }
-                isPlaying = true
+                this@PreviewPlayer.isPlaying = true
             }
             setOnCompletionListener {
                 this@PreviewPlayer.isPlaying = false
@@ -93,29 +95,29 @@ class PreviewPlayer(private val cacheDir: File) {
                 setDataSource(f.absolutePath)
                 prepareAsync()
             }.onFailure {
-                isPreparing = false
-                isPlaying = false
+                this@PreviewPlayer.isPreparing = false
+                this@PreviewPlayer.isPlaying = false
                 onDone()
             }
         }
     }
 
     fun pause() {
-        player?.let {
+        player?.let { mp ->
             runCatching {
-                if (it.isPlaying) {
-                    it.pause()
-                    isPlaying = false
+                if (mp.isPlaying) {
+                    mp.pause()
+                    this@PreviewPlayer.isPlaying = false
                 }
             }
         }
     }
 
     fun resume() {
-        player?.let {
+        player?.let { mp ->
             runCatching {
-                it.start()
-                isPlaying = true
+                mp.start()
+                this@PreviewPlayer.isPlaying = true
             }
         }
     }

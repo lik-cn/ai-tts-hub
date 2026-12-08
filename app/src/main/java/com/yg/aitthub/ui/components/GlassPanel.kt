@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -399,9 +400,15 @@ fun GlassRow(
     }
 }
 
-/** 纯位移修饰，走图层，不参与布局 */
+/**
+ * 纯位移修饰，走图层，不参与布局。
+ *
+ * 注意：graphicsLayer 是 Modifier 的扩展函数，必须用接收者调用。
+ * 写成全限定名 androidx.compose.ui.graphics.graphicsLayer { } 会被当成
+ * 普通顶层函数，lambda 拿不到 GraphicsLayerScope，translationX / density 就都解析不了。
+ */
 private fun Modifier.graphicsLayerTranslate(x: Float): Modifier =
-    androidx.compose.ui.graphics.graphicsLayer { translationX = x * density }
+    this.graphicsLayer { translationX = x * density }
 
 /**
  * 参数滑块。
