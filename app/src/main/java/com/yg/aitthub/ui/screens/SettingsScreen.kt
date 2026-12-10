@@ -78,7 +78,7 @@ fun SettingsScreen(nav: NavController) {
             item(key = "appearance_section") { StaggerIn(0) { GlassSection("外观") } }
             item(key = "appearance") {
                 StaggerIn(1) {
-                    val tokens = StyleTokens.current
+                    val tokens = StyleTokens.current()
                     GlassPanel(corner = tokens.cardRadius.value.toInt()) {
                         val styles = listOf(
                             Triple(AppThemeStyle.GLASS, "柔和玻璃", "通透毛玻璃，柔和层次"),

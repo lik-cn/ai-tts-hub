@@ -67,7 +67,7 @@ val LocalStyleTokens = compositionLocalOf { StyleTokens.Glass }
  *
  * 用法：
  * ```
- * val tokens = StyleTokens.current
+ * val tokens = StyleTokens.current()
  * RoundedCornerShape(tokens.cardRadius)
  * if (tokens.hasBorder) BorderStroke(tokens.borderWidth, ...)
  * ```
@@ -123,6 +123,5 @@ object StyleTokens {
 
     /** 当前主题的组件 token（Composable 读取）。 */
     @Composable
-    val current: StyleSpec
-        get() = LocalStyleTokens.current
+    fun current(): StyleSpec = LocalStyleTokens.current
 }
