@@ -1,68 +1,78 @@
 package com.yg.aitthub.ui.theme
 
+import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
 /**
- * 动效规范 —— Human Interface Guidelines。
+ * 动效规范 —— Human Interface Guidelines + Liquid Glass。
  *
- * 核心信条（来自 Designing Fluid Interfaces）：
- * 界面要像物理世界一样响应 —— 立刻响应、连续运动、携带动量、
- * 边界处抵抗、并且随时能被抓住反向。
+ * 核心信条：界面立刻响应、连续运动、可中断；弹簧天然可中断、天然感知速度。
+ * 但工具型 App 的默认值是**临界阻尼、无回弹、短时长** —— 回弹只属于带速度的手势。
  *
- * 因此这里以「弹簧」而非「固定时长补间」为主：
- * 弹簧天然可中断、天然感知速度，补间做不到。
- *
- * HIG 用两个人类可读的参数描述弹簧：
- * - dampingRatio（阻尼比）：1.0 临界阻尼无回弹；< 1.0 会过冲
- * - 响应速度：由 stiffness 体现，越高越快到达目标
- *
- * 取值依据 Apple 公布的三组实测：
- * - 位移/重排：damping 1.0，response 0.4
- * - 旋转：damping 0.8，response 0.4
- * - 抽屉/面板：damping 0.8，response 0.3
- *
- * 回弹（damping < 1.0）只给「手势本身带动量」的场景，
- * 菜单淡入这类无惯性出现绝不能过冲。
+ * 本文件数值以 docs/MOTION_REDESIGN.md §2.1「令牌总表」为准：
+ * - press() 用 ζ=1.0 / k=1600（≈145ms 稳定时间，HIG「按下即响应」）；
+ * - move()/momentum()/sheet()/page() 是死令牌：注释已改为「预留、无调用点、不要默认启用」，
+ *   保留函数仅为兼容潜在外部调用，不代表本 App 实际使用；
+ * - 所有时长/曲线令牌集中于此，组件不许自造数字。
  */
 object Motion {
 
     // ---------- 弹簧：主语言 ----------
 
-    /** 标准位移：临界阻尼，无过冲。绝大多数元素用它。 */
+    /**
+     * 标准位移（预留）。
+     *
+     * 无调用点。k=420 的临界阻尼稳定时间 ≈0.28s，接近 HIG response 0.4 的方向但不宣称等价。
+     * 当前 UI 一律用短 tween 或 press()，不要默认启用本令牌。
+     */
     fun <T> move(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = 520f,
+        stiffness = 420f,
     )
 
-    /** 更快的响应：按压反馈、状态切换这类需要「立刻」的场合。 */
+    /** 按压反馈：临界阻尼、无过冲，主要位移 <100ms 完成。 */
     fun <T> press(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = 1400f,
+        stiffness = 1600f,
     )
 
-    /** 手势/动量场景：轻微过冲，因为用户的手指带了速度。 */
+    /**
+     * 手势/动量（预留）。
+     *
+     * 轻微过冲 ζ=0.78，仅给"手指自带速度"的拖拽/抛掷场景。
+     * 当前无拖拽交互，无调用点；不要默认启用。
+     */
     fun <T> momentum(): FiniteAnimationSpec<T> = spring(
         dampingRatio = 0.78f,
         stiffness = 420f,
     )
 
-    /** 面板/抽屉：Apple 的 damping 0.8 / response 0.3。 */
+    /**
+     * 面板/抽屉（预留）。
+     *
+     * 抽屉物理的 ζ≈0.82 / k≈380（≈0.3s）；当前无调用点，
+     * 面板展开使用 EaseDrawer 补间，不要默认启用本令牌。
+     */
     fun <T> sheet(): FiniteAnimationSpec<T> = spring(
         dampingRatio = 0.82f,
         stiffness = 380f,
     )
 
-    /** 页面转场用的柔和弹簧，比标准稍慢，避免抢戏。 */
+    /** 页面转场弹簧（预留，无调用点）：NavHost 用纯淡入淡出。 */
     fun <T> page(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 320f,
@@ -70,42 +80,42 @@ object Motion {
 
     // ---------- 时长：只给必须用补间的地方 ----------
 
-    /** 页面进出（导航图内部用，弹簧在 NavHost 上不稳） */
-    const val PAGE_ENTER = 320
-    const val PAGE_EXIT = 200
+    /** 页面进入：纯淡入，无位移（大表面平移最容易引起前庭反应）。 */
+    const val PAGE_ENTER = 240
+    /** 页面退出：比进入更短，进出都无位移 ⇒ 严格对称。 */
+    const val PAGE_EXIT = 160
 
-    /** 错峰：30–80ms 是「能看出先后、又不拖沓」的区间 */
-    const val STAGGER_STEP = 45L
+    /** 错峰：40ms × 最多 8 档 = 尾部 560ms，工具型 App 可接受。 */
+    const val STAGGER_STEP = 40L
 
-    /** 氛围色球漂移周期。放慢到 24s，接近呼吸而非闪烁。 */
-    const val ORB_DRIFT = 24000
+    /** 光场漂移周期：28s，配合 4 档离散步进降低全屏 paint。 */
+    const val ORB_DRIFT = 28000
 
-    /** 颜色过渡 */
-    const val COLOR = 280
+    /** 颜色过渡（ServerScreen 唯一调用点）：从 280 收敛到 200。 */
+    const val COLOR = 200
 
-    /** 展开收起 */
-    const val EXPAND = 300
+    /** 展开收起：240ms。 */
+    const val EXPAND = 240
 
-    /** 交互反馈：按下即响应，必须在 200ms 内结束（HIG：延迟一旦出现，直接感就崩塌）。 */
+    /** 交互反馈：按下即响应，必须在 200ms 内结束（HIG）。 */
     const val FEEDBACK = 100
 
-    /** 淡入淡出：减弱动效时保留的最小反馈，用于替代位移/缩放。 */
+    /** 淡入淡出：减弱动效时保留的最小反馈。 */
     const val FADE = 180
 
-    /** 退出反馈：离开比进入更快，不拖住用户的下一步操作。 */
+    /** 退出反馈：离开比进入更快，不拖住下一步操作。 */
     const val FADE_OUT = 120
 
     /**
-     * 小面积状态指示器的循环周期：波形 1.8s、状态点 2s。
-     * HIG 警告的 0.2Hz（≈5s）慢振荡针对全屏背景；局部指示器用呼吸节奏是可读的。
-     * 全屏光场用远慢于此的 [ORB_DRIFT]。
+     * 小面积状态指示器的循环周期：波形 1.6s、状态点 2.4s。
+     * 这是状态指示，不是装饰；全屏光场用远慢于此的 [ORB_DRIFT]。
      */
-    const val WAVE_LOOP = 1800
-    const val DOT_LOOP = 2000
+    const val WAVE_LOOP = 1600
+    const val DOT_LOOP = 2400
 
     // ---------- 无障碍尺寸 / 材质令牌 ----------
 
-    /** 触控目标：HIG 下限 44dp，Material 建议 48dp，这里取更宽松的 48dp。 */
+    /** 触控目标：HIG 下限 44dp，Material 建议 48dp，这里取 48dp。 */
     const val TOUCH_TARGET = 48
 
     /** 内容左右边距：与页面骨架 contentPadding 的 start/end 一致。 */
@@ -119,9 +129,9 @@ object Motion {
 
     // ---------- 按压反馈幅度 ----------
     // 幅度要小到不晃眼、大到能感知；统一在一处，避免各组件各拍一个数。
-    const val PRESS_PANEL = 0.985f
-    const val PRESS_PILL = 0.968f
-    const val PRESS_ROW_NUDGE = 2f
+    const val PRESS_PANEL = 0.98f
+    const val PRESS_PILL = 0.96f
+    const val PRESS_ROW_NUDGE = 1.5f
 
     // ---------- 曲线：需要补间时的曲线 ----------
 
@@ -131,15 +141,15 @@ object Motion {
      */
     val EaseOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
-    /** 屏幕内位移/形变用 ease-in-out */
+    /** 屏幕内位移/形变用 ease-in-out（预留：当前无调用点）。 */
     val EaseInOut = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
 
-    /** 抽屉曲线，iOS 手感 */
+    /** 抽屉曲线，iOS 手感；用于面板展开收起。 */
     val EaseDrawer = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
     fun <T> enter(): FiniteAnimationSpec<T> = tween(PAGE_ENTER, easing = EaseOut)
 
-    fun <T> exit(): FiniteAnimationSpec<T> = tween(PAGE_EXIT, easing = FastOutSlowInEasing)
+    fun <T> exit(): FiniteAnimationSpec<T> = tween(PAGE_EXIT, easing = EaseOut)
 
     fun <T> standard(): FiniteAnimationSpec<T> = tween(COLOR, easing = EaseOut)
 
@@ -150,28 +160,44 @@ object Motion {
 /**
  * 「减弱动效」开关。
  *
- * 系统设置里把动画时长缩放设为 0 时，用户就是在要求减少动态效果。
- * 此时保留透明度/颜色变化（有助于理解状态），去掉位移与缩放
- * —— 不是关掉全部反馈。
+ * 系统设置里把动画时长缩放设为接近 0（≤0.01）时，用户就是在要求减少动态效果。
+ * 此时保留透明度/颜色变化（有助于理解状态），去掉位移与缩放 —— 不是关掉全部反馈。
+ * 用 ContentObserver 监听 ANIMATOR_DURATION_SCALE，运行中改设置即时生效。
  */
 val LocalReduceMotion = compositionLocalOf { false }
+
+private fun readReduceMotion(context: Context): Boolean = runCatching {
+    Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f,
+    ) <= 0.01f
+}.getOrDefault(false)
 
 @Composable
 fun rememberReduceMotion(): Boolean {
     val ctx = LocalContext.current
-    return remember(ctx) {
-        val scale = runCatching {
-            Settings.Global.getFloat(
-                ctx.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
+    val state = remember(ctx) { mutableStateOf(readReduceMotion(ctx)) }
+    DisposableEffect(ctx) {
+        val handler = Handler(Looper.getMainLooper())
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                state.value = readReduceMotion(ctx)
+            }
+        }
+        runCatching {
+            ctx.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                false,
+                observer,
             )
-        }.getOrDefault(1f)
-        scale == 0f
+        }
+        onDispose { runCatching { ctx.contentResolver.unregisterContentObserver(observer) } }
     }
+    return state.value
 }
 
-/** 减弱动效时把位移量归零，否则原样返回。 */
+/** 减弱动效时把位移量归零，否则原样返回。集中式 reduce 抽象。 */
 @Composable
 fun motionOffset(offset: Float): Float = if (LocalReduceMotion.current) 0f else offset
 

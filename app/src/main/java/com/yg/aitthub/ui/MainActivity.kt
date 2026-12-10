@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -170,18 +171,19 @@ fun AppRoot() {
             // 页面切换时不重建，所以不会每次都播
             AnimatedVisibility(
                 visible = showBar,
+                // 底栏是小表面，可有一点位移；进出同向、同幅度（it/8），路径对称。
                 enter = if (reduce) {
                     fadeIn(tween(Motion.FADE - 20))
                 } else {
-                    fadeIn(tween(Motion.PAGE_ENTER - 60, easing = Motion.EaseOut)) +
-                            slideInVertically(tween(Motion.PAGE_ENTER - 60, easing = Motion.EaseOut)) { it / 3 }
+                    fadeIn(tween(200, easing = Motion.EaseOut)) +
+                            slideInVertically(tween(200, easing = Motion.EaseOut)) { it / 8 }
                 },
-                // 退出同样尊重减弱动效：只淡出，不把底栏滑走（避免前庭不适）
+                // 退出与进入走同一条路径（同幅度滑回下方），只比进入更短。
                 exit = if (reduce) {
                     fadeOut(tween(Motion.FADE_OUT))
                 } else {
-                    fadeOut(tween(Motion.FADE_OUT + 20)) +
-                            slideOutVertically(tween(Motion.FADE_OUT + 20)) { it / 4 }
+                    fadeOut(tween(140, easing = Motion.EaseOut)) +
+                            slideOutVertically(tween(140, easing = Motion.EaseOut)) { it / 8 }
                 },
             ) {
                 LiquidTabBar(
@@ -197,13 +199,10 @@ fun AppRoot() {
             navController = nav,
             startDestination = "home",
             modifier = Modifier.padding(padding),
-            // 转场用 ease-out：进入时立刻可见，退出时快速让位。
-            // 减弱动效时去掉页面级位移，只留淡入淡出 —— 大表面平移最容易引起前庭反应。
+            // 进出同路、曲线镜像：页面级一律纯 fade，无位移（大表面平移最容易引起前庭反应）。
+            // 进入 240ms / 退出 160ms，退比进更短，四个方向严格对称。
             enterTransition = {
-                val fade = fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut))
-                if (reduce) fade else {
-                    fade + slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 22 }
-                }
+                fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut))
             },
             exitTransition = {
                 fadeOut(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut))
@@ -212,10 +211,7 @@ fun AppRoot() {
                 fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut))
             },
             popExitTransition = {
-                val fade = fadeOut(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut))
-                if (reduce) fade else {
-                    fade + slideOutVertically(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut)) { it / 22 }
-                }
+                fadeOut(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut))
             },
         ) {
             composable("home") { HomeScreen(nav) }
@@ -315,19 +311,24 @@ private fun TabButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
 
-    // 图标微缩放：选中 1.0，未选中 0.94。幅度小到不晃眼但能感知
+    // 图标微缩放：选中 1.0，未选中 0.94；减弱动效时必须读 reduce，禁止缩放。
     val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1f else 0.94f,
+        targetValue = if (reduceMotion || selected) 1f else 0.94f,
         animationSpec = Motion.press(),
         label = "tabIcon",
+    )
+
+    // 背景色过渡：从裸的硬切改为 tween(FEEDBACK)，与全局按压节奏统一。
+    val barColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = tween(Motion.FEEDBACK, easing = Motion.EaseOut),
+        label = "tabBackground",
     )
 
     Row(
         Modifier
             .clip(RoundedCornerShape(9999.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-            )
+            .background(barColor)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -352,16 +353,18 @@ private fun TabButton(
         AnimatedVisibility(
             visible = selected,
             enter = if (reduceMotion) {
-                fadeIn(tween(Motion.FADE_OUT + 20))
+                fadeIn(tween(Motion.FADE_OUT))
             } else {
-                fadeIn(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut)) +
-                        scaleIn(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut), initialScale = 0.9f)
+                // 进 180ms（Motion.FADE），小元素锚定缩放保留。
+                fadeIn(tween(Motion.FADE, easing = Motion.EaseOut)) +
+                        scaleIn(tween(Motion.FADE, easing = Motion.EaseOut), initialScale = 0.9f)
             },
             exit = if (reduceMotion) {
                 fadeOut(tween(Motion.FADE_OUT))
             } else {
-                fadeOut(tween(Motion.FEEDBACK)) +
-                        scaleOut(tween(Motion.FEEDBACK), targetScale = 0.9f)
+                // 出 120ms（Motion.FADE_OUT），比进入更短。
+                fadeOut(tween(Motion.FADE_OUT, easing = Motion.EaseOut)) +
+                        scaleOut(tween(Motion.FADE_OUT, easing = Motion.EaseOut), targetScale = 0.9f)
             },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

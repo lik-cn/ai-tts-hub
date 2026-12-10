@@ -20,7 +20,8 @@ import kotlinx.coroutines.delay
  *
  * 三条硬约束（HIG / 动效规范）：
  *
- * 1. 间隔 45ms。低于 30ms 看不出先后，高于 80ms 会显得拖沓。
+ * 1. 间隔 40ms，最多 8 档：尾部 8×40+240=560ms。单步 30–80ms 能看出先后，
+ *    但档数 × 步长必须收敛，否则长列表末尾"排队等演完"。
  * 2. LazyColumn 的 item 滚出屏幕会销毁、滚回会重建。若每次都播，
  *    列表会反复闪烁 —— 所以列表项必须用 [StaggerInItem] + 门闸。
  * 3. 减弱动效时只保留淡入，位移归零。不是关掉反馈，是换成不引起
@@ -41,7 +42,7 @@ class StaggerGate {
 @Composable
 fun rememberStaggerGate(): StaggerGate = remember { StaggerGate() }
 
-/** 静态内容入场：index 决定延迟，上限 12 档避免长列表末尾等待过久。 */
+/** 静态内容入场：index 决定延迟，上限 8 档避免长列表末尾等待过久。 */
 @Composable
 fun StaggerIn(
     index: Int,
@@ -51,7 +52,7 @@ fun StaggerIn(
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(index) {
         // 减弱动效时不做错峰等待，直接出现
-        if (!reduce) delay(index.coerceAtMost(12) * Motion.STAGGER_STEP)
+        if (!reduce) delay(index.coerceAtMost(8) * Motion.STAGGER_STEP)
         visible = true
     }
 
@@ -61,7 +62,7 @@ fun StaggerIn(
             fadeIn(tween(Motion.FADE))
         } else {
             fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) +
-                    slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 6 }
+                    slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 12 }
         },
         exit = fadeOut(tween(Motion.FADE_OUT)),
     ) {
@@ -87,7 +88,7 @@ fun StaggerInItem(
 
     LaunchedEffect(itemKey) {
         if (animate) {
-            if (!reduce) delay(index.coerceAtMost(12) * Motion.STAGGER_STEP)
+            if (!reduce) delay(index.coerceAtMost(8) * Motion.STAGGER_STEP)
             visible = true
         }
     }
@@ -98,7 +99,7 @@ fun StaggerInItem(
             fadeIn(tween(Motion.FADE - 20))
         } else {
             fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) +
-                    slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 8 }
+                    slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 12 }
         },
         // 退出不播动画：列表项消失应该立刻发生，动画会让删除显得犹豫
         exit = fadeOut(tween(0)),

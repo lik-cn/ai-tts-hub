@@ -5,6 +5,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -28,8 +29,9 @@ import kotlin.math.sin
  *
  * HIG：这是「状态指示」，不是装饰。所以：
  * - 静止时保持一个稳定的低振幅，不能完全归零（那看起来像坏了）
- * - 循环周期 1.8s，落在人耳舒适的呼吸节奏
- * - 减弱动效时冻结相位，只保留静态形态
+ * - 循环周期 1.6s，落在人耳舒适的呼吸节奏
+ * - 静止与减弱动效统一稳态相位 0.15f，消除"动画卡住"的观感；
+ *   reduce 时 animationSpec 直接换成 snap()，连帧调度都停掉
  */
 @Composable
 fun SoundWave(
@@ -45,17 +47,19 @@ fun SoundWave(
     val t by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(Motion.WAVE_LOOP, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+        // reduce / 非播放态都用 snap()：transition 根本没有无限动画可跑，彻底停帧。
+        animationSpec = if (reduce || !active) {
+            snap(0f)
+        } else {
+            infiniteRepeatable(
+                animation = tween(Motion.WAVE_LOOP, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            )
+        },
         label = "t",
     )
-    val phase = when {
-        reduce -> 0.15f          // 冻结但保留形态
-        active -> t
-        else -> 0.2f
-    }
+    // stop 与 reduce 的稳态相位统一为 0.15f，不再出现两种"静止高度"。
+    val phase = if (reduce || !active) 0.15f else t
 
     Canvas(modifier.size(width = (barWidth + 3.dp) * barCount, height = maxHeight)) {
         val bw = barWidth.toPx()
@@ -84,7 +88,7 @@ fun SoundWave(
 /**
  * 状态点。
  *
- * 运行中：呼吸式明暗（2s 周期）。
+ * 运行中：呼吸式明暗（2.4s 周期，alpha 1.0↔0.5）。
  * 停止：空心圈，明确区分「没开」和「开了但静音」。
  */
 @Composable
@@ -98,11 +102,16 @@ fun StatusDot(
     val transition = rememberInfiniteTransition(label = "dot")
     val alpha by transition.animateFloat(
         initialValue = 1f,
-        targetValue = 0.38f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(Motion.DOT_LOOP, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
+        targetValue = 0.5f,
+        // reduce 时 snap(1f)：没有无限动画在调度帧，只剩静态实心点。
+        animationSpec = if (reduce) {
+            snap(1f)
+        } else {
+            infiniteRepeatable(
+                animation = tween(Motion.DOT_LOOP, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            )
+        },
         label = "dotAlpha",
     )
     val a = if (reduce) 1f else alpha
