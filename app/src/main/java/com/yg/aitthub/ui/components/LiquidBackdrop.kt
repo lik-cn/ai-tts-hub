@@ -201,6 +201,8 @@ fun Modifier.liquidGlass(
             ),
             shape = shape,
         )
+}
+
 /** 光场漂移相位。只在需要动时调用；绘制端把连续值量化为 4 档。 */
 @Composable
 private fun DriftPhase(): Float {
@@ -216,4 +218,3 @@ private fun DriftPhase(): Float {
     ).value
 }
 
-}

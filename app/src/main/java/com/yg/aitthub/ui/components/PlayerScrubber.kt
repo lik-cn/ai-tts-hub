@@ -142,10 +142,10 @@ fun PlayerScrubber(
                                     // 指针被取消（来电/系统手势）时 changes 的 pressed=false。
                                     // 清掉调用方草稿，否则 progressDraft 残留会让进度条卡在旧值。
                                     if (!change.pressed) {
+                                        // 草稿由调用方持有，取消时把最后的显示值提交即可，
+                                        // 调用方的 onScrubFinished 会顺手清掉它的草稿。
                                         dragging = false
-                                        val final = draft ?: value
-                                        draft = null
-                                        onScrubFinished(final)
+                                        onScrubFinished(value)
                                         committed = true
                                     }
                                 }

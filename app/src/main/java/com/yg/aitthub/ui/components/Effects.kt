@@ -102,6 +102,8 @@ fun StatusDot(
             )
         }
     }
+}
+
 /** 波形相位动画。只在需要动时被调用，reduce 时不调用即无帧调度。 */
 @Composable
 private fun WavePhase(): Float {
@@ -132,4 +134,3 @@ private fun DotAlpha(): Float {
     ).value
 }
 
-}
