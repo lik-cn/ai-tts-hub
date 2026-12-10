@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Pause
@@ -59,6 +60,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.App
@@ -70,6 +72,7 @@ import com.yg.aitthub.ui.components.PlayerScrubber
 import com.yg.aitthub.ui.components.SoundWave
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.theme.LocalReduceMotion
+import com.yg.aitthub.ui.theme.MonoStyle
 import com.yg.aitthub.ui.theme.Motion
 import com.yg.aitthub.ui.theme.SpecularTop
 import com.yg.aitthub.ui.theme.SpecularTopDark
@@ -77,6 +80,8 @@ import com.yg.aitthub.util.formatDuration
 
 private val SECTION_GAP = 20.dp
 private val SUB_GAP = 8.dp
+// “声学仪器”刻度：调速区两侧的语义锚点，避免只有一根滑杆悬浮在面板里。
+private val SPEED_TICKS = listOf("0.25x", "1x", "3x")
 
 /**
  * 成品播放器页 — 五区布局（TopBar / CoverArea / TrackInfo / Transport / Utilities）。
@@ -159,20 +164,20 @@ fun ProductPlayerScreen(nav: NavController) {
             ) {
                 StaggerIn(index = 0) {
                     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val side = minOf(maxWidth - 64.dp, 260.dp).coerceAtLeast(160.dp)
+                        val side = minOf(maxWidth - 48.dp, 320.dp).coerceAtLeast(180.dp)
                         GlassPanel(
                             modifier = Modifier.size(side),
                             padding = 0,
-                            corner = 28,
+                            corner = 32,
                             strong = true,
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 SoundWave(
                                     color = MaterialTheme.colorScheme.secondary,
                                     active = playing,
-                                    barCount = 9,
-                                    barWidth = 4.dp,
-                                    maxHeight = 72.dp,
+                                    barCount = 13,
+                                    barWidth = 5.dp,
+                                    maxHeight = 112.dp,
                                 )
                             }
                         }
@@ -180,23 +185,26 @@ fun ProductPlayerScreen(nav: NavController) {
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // ③ TrackInfo：标题 + 音色，居中。
+            // ③ TrackInfo：左对齐的标题 + 低透明度音色，信息层级一眼分明。
             StaggerIn(index = 1) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalAlignment = Alignment.Start,
+                ) {
                     Text(
                         current?.title ?: "未选择成品",
-                        style = MaterialTheme.typography.headlineMedium,
-                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp),
+                        textAlign = TextAlign.Start,
                         maxLines = 2,
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         current?.voiceName?.takeIf { it.isNotBlank() } ?: "AI TTS · Hub",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                        style = MonoStyle.copy(fontSize = 13.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        textAlign = TextAlign.Start,
                     )
                 }
             }
@@ -243,38 +251,50 @@ fun ProductPlayerScreen(nav: NavController) {
                         1.dp,
                         Brush.linearGradient(listOf(edgeTop, edgeTop.copy(alpha = 0.05f))),
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .scale(playScale)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .border(playEdge, CircleShape)
-                            .clickable(interactionSource = interaction, indication = null, onClick = { player.toggle() }),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (preparing) {
-                            CircularProgressIndicator(
-                                Modifier.size(30.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 3.dp,
+                    // 静态光晕：只在播放时显示一圈极淡同色 halo，不做动画、不闪，
+                    // 尊重 LocalReduceMotion（这只是状态色，不参与任何动效）。
+                    Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+                        if (playing && !preparing) {
+                            Box(
+                                Modifier
+                                    .size(88.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
                             )
-                        } else {
-                            Crossfade(
-                                targetState = playing,
-                                animationSpec = if (reduce) {
-                                    tween(0)
-                                } else {
-                                    tween(Motion.FADE_OUT)
-                                },
-                                label = "playIcon",
-                            ) { isPlaying ->
-                                Icon(
-                                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    if (isPlaying) "暂停" else "播放",
-                                    Modifier.size(38.dp),
-                                    tint = MaterialTheme.colorScheme.onPrimary,
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .scale(playScale)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .border(playEdge, CircleShape)
+                                .clickable(interactionSource = interaction, indication = null, onClick = { player.toggle() }),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (preparing) {
+                                CircularProgressIndicator(
+                                    Modifier.size(30.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 3.dp,
                                 )
+                            } else {
+                                Crossfade(
+                                    targetState = playing,
+                                    animationSpec = if (reduce) {
+                                        tween(0)
+                                    } else {
+                                        tween(Motion.FADE_OUT)
+                                    },
+                                    label = "playIcon",
+                                ) { isPlaying ->
+                                    Icon(
+                                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                        if (isPlaying) "暂停" else "播放",
+                                        Modifier.size(38.dp),
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -285,13 +305,13 @@ fun ProductPlayerScreen(nav: NavController) {
                 }
             }
 
-            Spacer(Modifier.height(SECTION_GAP))
+            Spacer(Modifier.weight(0.35f).height(SECTION_GAP))
 
-            // ⑤ Utilities：工具台（玻璃面板），视觉权重低于封面与主控。
+            // ⑤ Utilities：工具台分组——模式/停止一行，调速独占一行，定时是小胶囊。
             GlassPanel(corner = 20, padding = 16) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ControlIconButton(onClick = {
@@ -314,14 +334,17 @@ fun ProductPlayerScreen(nav: NavController) {
                             )
                         }
                     }
+                    Spacer(Modifier.width(8.dp))
                     Text(mode.label, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(20.dp))
                     ControlIconButton(onClick = { player.stop() }, description = "停止", size = 40) {
                         Icon(Icons.Filled.Stop, "停止")
                     }
+                    Spacer(Modifier.width(8.dp))
+                    Text("停止", style = MaterialTheme.typography.bodySmall)
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
 
                 ParamSlider(
                     label = "播放速度",
@@ -334,16 +357,33 @@ fun ProductPlayerScreen(nav: NavController) {
                     onChange = { speedDraft = it },
                     onChangeFinished = { player.setSpeed(speedDraft) },
                 )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    SPEED_TICKS.forEach { tick ->
+                        Text(
+                            tick,
+                            style = MonoStyle.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        )
+                    }
+                }
 
                 if (sleep > 0) {
                     Spacer(Modifier.height(SUB_GAP))
-                    Text(
-                        "定时关闭：剩余 ${formatDuration(sleep * 1000L)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                    )
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            "定时关闭 · 剩余 ${formatDuration(sleep * 1000L)}",
+                            style = MonoStyle.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
         }

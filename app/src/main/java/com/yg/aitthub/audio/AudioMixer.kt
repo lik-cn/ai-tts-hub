@@ -258,8 +258,17 @@ object AudioMixer {
         if (factor in 0.98f..1.02f) return src
 
         val n = 1024                                      // 分析窗长
-        val hs = n / 2                                    // 合成跳距
-        val ha = (hs / factor).toInt().coerceAtLeast(1)   // 分析跳距
+        val hs = n / 2                                    // 合成跳距（输出步进，固定）
+        // 分析跳距必须 = hs × factor，不是 hs / factor。
+        //
+        // 推导：每合成一帧（输出 hs 个采样），输入前进 ha 个采样。
+        // 总输出长度 ≈ 源长度 × hs / ha，要让输出时长 = 源时长 / factor，
+        // 则需 ha = hs × factor。
+        //
+        // 之前写成 hs / factor，方向正好相反：
+        // 0.5x（放慢）时 ha 翻倍，输入很快读不完、输出窗只填了 1/4，
+        // 剩下全是静音 —— 用户听到"调慢反而像快进后卡住"。
+        val ha = (hs * factor).toInt().coerceAtLeast(1)   // 分析跳距
         val tol = n / 4                                   // 相似度搜索容差
 
         // Hann 窗
