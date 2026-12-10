@@ -8,13 +8,21 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yg.aitthub.App
+import com.yg.aitthub.data.model.AppThemeStyle
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /**
  * Liquid Glass 主题 —— Human Interface Guidelines。
@@ -86,6 +94,70 @@ private val DarkScheme = darkColorScheme(
 )
 
 /**
+ * 苹果原生：系统蓝强调 + 墨色文字 + 白卡 + 发丝描边。
+ * 用 lightColorScheme 但把 surface 设为纯白，脱离玻璃半透明。
+ */
+private val AppleScheme = lightColorScheme(
+    primary = AppleBlue,
+    onPrimary = Color_White,
+    primaryContainer = AppleFill,
+    onPrimaryContainer = AppleInk,
+    secondary = AppleBlueDeep,
+    onSecondary = Color_White,
+    secondaryContainer = AppleFill,
+    onSecondaryContainer = AppleInk,
+    tertiary = AccentTeal,
+    onTertiary = Color_White,
+    tertiaryContainer = AppleFill,
+    onTertiaryContainer = AppleInk,
+    background = AppleCanvas,
+    onBackground = AppleInk,
+    surface = AppleCard,
+    onSurface = AppleInk,
+    surfaceVariant = AppleFill,
+    onSurfaceVariant = AppleMuted,
+    surfaceContainerHigh = AppleCard,
+    outline = AppleHairline,
+    outlineVariant = AppleHairline,
+    error = Danger,
+    onError = Color_White,
+    errorContainer = Color_ErrorSoft,
+    onErrorContainer = Danger,
+)
+
+/**
+ * 深色工具：近黑画布 + 薰衣草强调 + 发丝边框。
+ * 强调色不做高饱和，避免长时间阅读疲劳。
+ */
+private val ToolScheme = darkColorScheme(
+    primary = ToolAccent,
+    onPrimary = Color_White,
+    primaryContainer = ToolRaised,
+    onPrimaryContainer = ToolInk,
+    secondary = ToolAccent,
+    onSecondary = Color_White,
+    secondaryContainer = ToolRaised,
+    onSecondaryContainer = ToolInk,
+    tertiary = AccentTeal,
+    onTertiary = Color_White,
+    tertiaryContainer = ToolRaised,
+    onTertiaryContainer = ToolInk,
+    background = ToolCanvas,
+    onBackground = ToolInk,
+    surface = ToolCard,
+    onSurface = ToolInk,
+    surfaceVariant = ToolRaised,
+    onSurfaceVariant = ToolMuted,
+    surfaceContainerHigh = ToolRaised,
+    outline = ToolHairline,
+    outlineVariant = ToolHairlineSoft,
+    error = Danger,
+    onError = Color_White,
+    errorContainer = Color_ErrorSoftDark,
+    onErrorContainer = Color(0xFFFFB4AB),
+)
+
+/**
  * 圆角：HIG 的连续曲率感。
  * Android 只能给圆角半径，用较大半径 + 内外一致的比例去逼近。
  */
@@ -96,6 +168,30 @@ private val AppShapes = Shapes(
     large = RoundedCornerShape(26.dp),
     extraLarge = RoundedCornerShape(32.dp),
 )
+
+/** 苹果原生：连续但克制的圆角 */
+private val AppleShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(22.dp),
+)
+
+/** 深色工具：小圆角，信息密度优先 */
+private val ToolShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp),
+)
+
+private fun shapesFor(style: AppThemeStyle): Shapes = when (style) {
+    AppThemeStyle.GLASS -> AppShapes
+    AppThemeStyle.APPLE -> AppleShapes
+    AppThemeStyle.DARK -> ToolShapes
+}
 
 /** 中文字形有更高的字面，行高比拉丁文再松一点点更耐读 */
 private val textHeight = LineHeightStyle(
@@ -164,14 +260,31 @@ val DisplayStyle = TextStyle(
 @Composable
 fun AiTtsHubTheme(
     darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
+    themeStyle: AppThemeStyle? = null,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val repoStyleFlow = remember(context) {
+        val app = context.applicationContext as? App
+        app?.repo?.state?.map { it.themeStyle } ?: flowOf(AppThemeStyle.GLASS)
+    }
+    val repoStyle by repoStyleFlow.collectAsState(initial = AppThemeStyle.GLASS)
+    val style = themeStyle ?: repoStyle
+    val colorScheme = when (style) {
+        AppThemeStyle.GLASS -> if (darkTheme) DarkScheme else LightScheme
+        AppThemeStyle.APPLE -> AppleScheme
+        AppThemeStyle.DARK -> ToolScheme
+    }
     val reduce = rememberReduceMotion()
-    CompositionLocalProvider(LocalReduceMotion provides reduce) {
+    CompositionLocalProvider(
+        LocalThemeStyle provides style,
+        LocalStyleTokens provides StyleTokens.of(style),
+        LocalReduceMotion provides reduce,
+    ) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkScheme else LightScheme,
+            colorScheme = colorScheme,
             typography = AppTypography,
-            shapes = AppShapes,
+            shapes = shapesFor(style),
             content = content,
         )
     }

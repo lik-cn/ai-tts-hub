@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -40,21 +41,32 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.yg.aitthub.data.model.AppThemeStyle
+import com.yg.aitthub.ui.theme.AppleBlue
+import com.yg.aitthub.ui.theme.DarkGlass
+import com.yg.aitthub.ui.theme.DarkGlassStrong
+import com.yg.aitthub.ui.theme.GlassFill
 import com.yg.aitthub.ui.theme.GlassFillStrong
-import com.yg.aitthub.ui.theme.MonoStyle
 import com.yg.aitthub.ui.theme.InnerGlow
 import com.yg.aitthub.ui.theme.LocalReduceMotion
+import com.yg.aitthub.ui.theme.LocalThemeStyle
+import com.yg.aitthub.ui.theme.MonoStyle
 import com.yg.aitthub.ui.theme.Motion
+import com.yg.aitthub.ui.theme.PillBlackPressed
 import com.yg.aitthub.ui.theme.SpecularBottom
 import com.yg.aitthub.ui.theme.SpecularTop
+import com.yg.aitthub.ui.theme.SpecularTopDark
+import com.yg.aitthub.ui.theme.StyleTokens
 
 /**
- * 玻璃面板 —— Liquid Glass 的主容器。
+ * 全局卡片容器 —— 按当前视觉风格分支渲染。
  *
- * HIG 要点：
- * - 按压反馈必须发生在按下的一瞬（pointer-down），不能等抬手
- * - 缩放幅度要小（0.985），大到能感知、小到不晃眼
- * - 用弹簧而非补间：手指中途移开时能自然回位，不会跳
+ * - GLASS：半透明玻璃 + 镜面边 + 上缘高光（原 Liquid Glass 行为，逐项保留）
+ * - APPLE：纯白卡、18dp 圆角、极淡发丝边、无高光/无装饰阴影、单色强调
+ * - DARK：近黑卡、发丝边框、薰衣草强调、低装饰密度
+ *
+ * 交互物理不变：pointer-down 即反馈、弹簧缩放、中途移开可自然回位。
+ * 所有调用点的参数签名与默认值保持兼容。
  */
 @Composable
 fun GlassPanel(
@@ -67,50 +79,79 @@ fun GlassPanel(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val style = LocalThemeStyle.current
+    val tokens = StyleTokens.of(style)
 
     // 只有可点击的面板才缩，静态卡片乱缩会让人误以为能点
     val reduce = LocalReduceMotion.current
+    val active = pressed && onClick != null
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null && !reduce) Motion.PRESS_PANEL else 1f,
+        targetValue = if (active && !reduce) Motion.PRESS_PANEL else 1f,
         animationSpec = Motion.press(),
         label = "glassScale",
     )
 
-    // 深色模式下玻璃要换成深色填充，否则白底玻璃上放白字
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    // GLASS 尊重调用点 corner；APPLE 固定 18dp（panelRadius）；DARK 用 cardRadius。
+    val radius = when (style) {
+        AppThemeStyle.GLASS -> corner.dp
+        AppThemeStyle.APPLE -> tokens.panelRadius
+        AppThemeStyle.DARK -> tokens.cardRadius
+    }
+    val shape = RoundedCornerShape(radius)
+
+    val dark = isSystemInDarkTheme()
     val fill by animateColorAsState(
-        targetValue = when {
-            dark && (strong || pressed && onClick != null) ->
-                com.yg.aitthub.ui.theme.DarkGlassStrong
-            dark -> com.yg.aitthub.ui.theme.DarkGlass
-            pressed && onClick != null -> GlassFillStrong
-            strong -> GlassFillStrong
-            else -> com.yg.aitthub.ui.theme.GlassFill
+        targetValue = when (style) {
+            AppThemeStyle.GLASS -> when {
+                dark && (strong || active) -> DarkGlassStrong
+                dark -> DarkGlass
+                strong || active -> GlassFillStrong
+                else -> GlassFill
+            }
+            // 苹果：纯白卡；按下仅轻微灰化，保持单色克制
+            AppThemeStyle.APPLE -> if (active) {
+                MaterialTheme.colorScheme.surfaceVariant
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+            // 深色工具：近黑卡；选中/按下抬升一档
+            AppThemeStyle.DARK -> if (strong || active) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
         },
-        // 与缩放用同一支弹簧：按压时缩放与变色必须合拍，
-        // 否则「缩得快、变色慢」，反馈会脱节
+        // 与缩放用同一支弹簧：按压时缩放与变色必须合拍
         animationSpec = Motion.press(),
         label = "glassFill",
     )
-    val edge = if (dark) {
-        com.yg.aitthub.ui.theme.SpecularTopDark
-    } else {
-        SpecularTop
+
+    // 描边：玻璃用镜面亮线；苹果/深色用 token 发丝边（不叠加阴影）
+    val edge: BorderStroke? = when (style) {
+        AppThemeStyle.GLASS -> BorderStroke(
+            1.dp,
+            if (dark) SpecularTopDark else SpecularTop,
+        )
+        AppThemeStyle.APPLE, AppThemeStyle.DARK -> if (tokens.hasBorder) {
+            BorderStroke(tokens.borderWidth, MaterialTheme.colorScheme.outline)
+        } else {
+            null
+        }
     }
 
-    val shape = RoundedCornerShape(corner.dp)
-    val base = modifier
+    var base = modifier
         .fillMaxWidth()
         .scale(scale)
         .clip(shape)
         .background(fill, shape)
-        // 上缘内侧高光：玻璃的厚度感来自这条亮线，
-        // 只靠底色+边框会读成「色块」而不是「玻璃」
-        .drawWithCache {
+
+    // 上缘内侧高光只属于玻璃材质；苹果/深色禁止装饰性高光
+    if (style == AppThemeStyle.GLASS) {
+        base = base.drawWithCache {
             val stroke = 1.dp.toPx()
             val inset = stroke * 1.7f
             val w = size.width
-            val cp = corner.dp.toPx()
+            val cp = radius.toPx()
             val glow = Brush.horizontalGradient(
                 listOf(
                     InnerGlow.copy(alpha = 0f),
@@ -130,19 +171,19 @@ fun GlassPanel(
                 )
             }
         }
-        .border(
-            BorderStroke(1.dp, edge),
-            shape,
-        )
-        .then(
-            if (onClick != null) {
-                Modifier.clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = onClick,
-                )
-            } else Modifier
-        )
+    }
+    if (edge != null) {
+        base = base.border(edge, shape)
+    }
+    base = base.then(
+        if (onClick != null) {
+            Modifier.clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+        } else Modifier
+    )
 
     Box(base) {
         Column(Modifier.padding(padding.dp), content = content)
@@ -150,10 +191,13 @@ fun GlassPanel(
 }
 
 /**
- * 主按钮：深色玻璃胶囊。
+ * 主按钮 —— 全胶囊。
  *
- * 不用纯黑 —— 纯黑压在浅色玻璃上太硬，和材质打架。
- * 用 Ink(#1D1D1F)，HIG 的近黑。
+ * - GLASS：深色玻璃胶囊（Ink 近黑，不是纯黑）
+ * - APPLE：Apple 系统蓝 #0066CC 全胶囊 + 白字（硬指标，不再用黑胶囊）
+ * - DARK：薰衣草 ToolAccent 胶囊
+ *
+ * 按压物理、enabled / loading 语义与回调保持原样。
  */
 @Composable
 fun BlackPill(
@@ -167,17 +211,28 @@ fun BlackPill(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val reduce = LocalReduceMotion.current
+    val style = LocalThemeStyle.current
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduce) Motion.PRESS_PILL else 1f,
         animationSpec = Motion.press(),
         label = "pillScale",
     )
 
+    val baseColor = when (style) {
+        AppThemeStyle.GLASS -> MaterialTheme.colorScheme.primary
+        AppThemeStyle.APPLE -> AppleBlue          // #0066CC，全胶囊
+        AppThemeStyle.DARK -> MaterialTheme.colorScheme.primary // ToolAccent
+    }
+    val pressedColor = when (style) {
+        AppThemeStyle.GLASS -> PillBlackPressed
+        AppThemeStyle.APPLE -> MaterialTheme.colorScheme.secondary // AppleBlueDeep
+        AppThemeStyle.DARK -> MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+    }
     val bg by animateColorAsState(
         targetValue = when {
-            !enabled -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
-            pressed -> com.yg.aitthub.ui.theme.PillBlackPressed
-            else -> MaterialTheme.colorScheme.primary
+            !enabled -> baseColor.copy(alpha = 0.30f)
+            pressed -> pressedColor
+            else -> baseColor
         },
         animationSpec = Motion.press(),
         label = "pillBg",
@@ -218,8 +273,11 @@ fun BlackPill(
 }
 
 /**
- * 次要胶囊：玻璃底 + 细镜面边。
- * 与主按钮共用同样的按压物理，只是材质更轻。
+ * 次要胶囊 —— 与主按钮共用按压物理，材质更轻。
+ *
+ * - GLASS：玻璃底 + 镜面边（原样）
+ * - APPLE：白底 + 发丝边 + 蓝字（单色强调），最小 44dp 触控高度
+ * - DARK：抬升近黑底 + 发丝边 + 主文字
  */
 @Composable
 fun GhostPill(
@@ -232,51 +290,85 @@ fun GhostPill(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val reduce = LocalReduceMotion.current
+    val style = LocalThemeStyle.current
+    val tokens = StyleTokens.of(style)
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduce) Motion.PRESS_PILL else 1f,
         animationSpec = Motion.press(),
         label = "ghostScale",
     )
+
     val bg by animateColorAsState(
-        targetValue = if (pressed) {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-        } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.055f else 0.03f)
+        targetValue = when (style) {
+            AppThemeStyle.GLASS -> if (pressed) {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.055f else 0.03f)
+            }
+            AppThemeStyle.APPLE -> if (pressed) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+            AppThemeStyle.DARK -> if (pressed) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.9f else 0.5f)
+            }
         },
         animationSpec = Motion.press(),
         label = "ghostBg",
     )
 
+    val edge = when (style) {
+        AppThemeStyle.GLASS -> BorderStroke(1.dp, SpecularBottom)
+        AppThemeStyle.APPLE, AppThemeStyle.DARK -> if (tokens.hasBorder) {
+            BorderStroke(tokens.borderWidth, MaterialTheme.colorScheme.outline)
+        } else {
+            null
+        }
+    }
+    val textColor = when (style) {
+        AppThemeStyle.GLASS -> if (enabled) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.onSurfaceVariant
+        AppThemeStyle.APPLE -> if (enabled) AppleBlue else MaterialTheme.colorScheme.onSurfaceVariant
+        AppThemeStyle.DARK -> if (enabled) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    // 苹果风保证 44dp 触控目标（调用点传更小值时也抬到 44）
+    val pillHeight = if (style == AppThemeStyle.APPLE && height < 44) 44 else height
+
+    var chip = modifier
+        .height(pillHeight.dp)
+        .scale(scale)
+        .clip(RoundedCornerShape(9999.dp))
+        .background(bg)
+    if (edge != null) {
+        chip = chip.border(edge, RoundedCornerShape(9999.dp))
+    }
     Box(
-        modifier
-            .height(height.dp)
-            .scale(scale)
-            .clip(RoundedCornerShape(9999.dp))
-            .background(bg)
-            .border(BorderStroke(1.dp, SpecularBottom), RoundedCornerShape(9999.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick,
-            ),
+        chip.clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+        ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
             style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = textColor,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
 }
 
 /**
- * 输入框：玻璃底、无边框、大圆角。
+ * 输入框：按风格切换容器、描边与光标色。
  *
  * 焦点态用一圈柔和的强调色描边，而不是 Material 默认的粗线 ——
- * 粗线会破坏玻璃的轻薄感。
+ * 粗线会破坏玻璃的轻薄感；苹果/深色则换成发丝边 + 单色强调。
  */
 @Composable
 fun GlassField(
@@ -292,6 +384,30 @@ fun GlassField(
     trailing: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
 ) {
+    val style = LocalThemeStyle.current
+    val tokens = StyleTokens.of(style)
+    val fieldRadius = if (style == AppThemeStyle.GLASS) 16.dp else tokens.fieldRadius
+
+    val container = when (style) {
+        AppThemeStyle.GLASS -> MaterialTheme.colorScheme.surfaceVariant
+        AppThemeStyle.APPLE -> MaterialTheme.colorScheme.surfaceVariant
+        AppThemeStyle.DARK -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val focusBorder = when (style) {
+        AppThemeStyle.GLASS -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+        AppThemeStyle.APPLE -> AppleBlue.copy(alpha = 0.65f)
+        AppThemeStyle.DARK -> MaterialTheme.colorScheme.primary.copy(alpha = 0.70f)
+    }
+    val idleBorder = when (style) {
+        AppThemeStyle.GLASS -> Color.Transparent
+        AppThemeStyle.APPLE, AppThemeStyle.DARK -> MaterialTheme.colorScheme.outline
+    }
+    val cursor = when (style) {
+        AppThemeStyle.GLASS -> MaterialTheme.colorScheme.secondary
+        AppThemeStyle.APPLE -> AppleBlue
+        AppThemeStyle.DARK -> MaterialTheme.colorScheme.primary
+    }
+
     Column(modifier.fillMaxWidth()) {
         if (label != null) {
             Text(
@@ -315,19 +431,19 @@ fun GlassField(
             singleLine = singleLine,
             minLines = minLines,
             enabled = enabled,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(fieldRadius),
             textStyle = if (mono) MonoStyle else MaterialTheme.typography.bodyMedium,
             trailingIcon = trailing,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                focusedBorderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
-                unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = container,
+                unfocusedContainerColor = container,
+                disabledContainerColor = container.copy(alpha = 0.45f),
+                focusedBorderColor = focusBorder,
+                unfocusedBorderColor = idleBorder,
                 disabledBorderColor = Color.Transparent,
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                cursorColor = MaterialTheme.colorScheme.secondary,
+                cursorColor = cursor,
             ),
             supportingText = supporting?.let {
                 { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -362,7 +478,7 @@ fun GlassSection(
 }
 
 /**
- * 列表行。
+ * 列表行 —— 三种风格共用按压物理，材质按主题切换。
  *
  * 按压用背景色渐变而非涟漪：涟漪在玻璃上像水渍。
  * 箭头在按下时向右轻移 2dp —— 暗示「要去那里」。
@@ -377,11 +493,17 @@ fun GlassRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val style = LocalThemeStyle.current
 
     val bg by animateColorAsState(
-        targetValue = if (pressed && onClick != null) {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)
-        } else Color.Transparent,
+        targetValue = when {
+            pressed && onClick != null -> when (style) {
+                AppThemeStyle.GLASS -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)
+                AppThemeStyle.APPLE -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                AppThemeStyle.DARK -> MaterialTheme.colorScheme.surfaceContainerHigh
+            }
+            else -> Color.Transparent
+        },
         animationSpec = Motion.press(),
         label = "rowBg",
     )
@@ -452,6 +574,11 @@ private fun Modifier.graphicsLayerTranslate(x: Float): Modifier =
  *
  * 轨道细、圆点小，数值用等宽字体对齐。
  * HIG：滑块必须 1:1 跟随手指，不做任何吸附或动画滞后。
+ *
+ * 关键行为（播放 bug 修复相关，必须保留）：
+ * [onChange] 在拖动过程中逐帧回调，[onChangeFinished] 只在手指抬起时回调一次，
+ * 两者分开传给 Slider，不能合并、不能把 finished 挪进 onChange。
+ * 颜色按风格取 colorScheme.primary：GLASS=近黑、APPLE=#0066CC、DARK=薰衣草。
  */
 @Composable
 fun ParamSlider(
@@ -474,14 +601,14 @@ fun ParamSlider(
             Text(
                 display,
                 style = MonoStyle,
-                color = MaterialTheme.colorScheme.secondary,
+                color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Medium,
             )
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
-            onValueChangeFinished = onChangeFinished,
+            onValueChange = onChange,               // 逐帧：保留
+            onValueChangeFinished = onChangeFinished, // 抬手一次：保留
             valueRange = range,
             enabled = enabled,
             colors = SliderDefaults.colors(
@@ -496,11 +623,17 @@ fun ParamSlider(
 /** 「不支持」提示：安静说明，不用警告色 */
 @Composable
 fun UnsupportedNote(text: String) {
+    val style = LocalThemeStyle.current
     Box(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f))
+            .background(
+                when (style) {
+                    AppThemeStyle.GLASS -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f)
+                    AppThemeStyle.APPLE, AppThemeStyle.DARK -> MaterialTheme.colorScheme.surfaceVariant
+                }
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(

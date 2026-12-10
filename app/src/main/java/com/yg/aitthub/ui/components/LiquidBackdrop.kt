@@ -8,6 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,19 +20,78 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.unit.dp
+import com.yg.aitthub.data.model.AppThemeStyle
+import com.yg.aitthub.ui.theme.AppleCanvas
 import com.yg.aitthub.ui.theme.InnerGlow
 import com.yg.aitthub.ui.theme.LightField
 import com.yg.aitthub.ui.theme.LocalReduceMotion
+import com.yg.aitthub.ui.theme.LocalThemeStyle
 import com.yg.aitthub.ui.theme.Motion
 import com.yg.aitthub.ui.theme.SpecularBottom
 import com.yg.aitthub.ui.theme.SpecularTop
+import com.yg.aitthub.ui.theme.ToolCanvas
+import com.yg.aitthub.ui.theme.ToolCard
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * 背景光场 —— Liquid Glass 的前提。
+ * 背景层 —— 按当前视觉风格分支渲染（API 签名与默认值保持不变）。
+ *
+ * - GLASS：原光场漂移 + 色雾 + 顶部冷光（完整保留，含 4 档离散步进与 reduce 停帧）
+ * - APPLE：纯 #F5F5F7 平面底，无光场、无动画、无绘制负载
+ * - DARK：近黑渐变底 + 两团极弱冷雾，固定不漂移，低密度
+ */
+@Composable
+fun LiquidBackdrop(
+    modifier: Modifier = Modifier,
+    colors: List<Color> = LightField,
+    animate: Boolean = true,
+    intensity: Float = 1f,
+) {
+    val style = LocalThemeStyle.current
+
+    when (style) {
+        AppThemeStyle.APPLE -> {
+            Canvas(modifier.fillMaxSize()) {
+                drawRect(color = AppleCanvas)
+            }
+        }
+        AppThemeStyle.DARK -> {
+            Canvas(modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(ToolCanvas, ToolCard, ToolCanvas),
+                    ),
+                )
+                // 固定位置、极弱透明度，只给近黑底一点层次，不创建 infinite transition
+                colors.take(2).forEachIndexed { i, c ->
+                    val cx = w * (0.22f + 0.45f * i)
+                    val cy = h * (0.20f + 0.45f * i)
+                    val r = w * 0.75f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to c.copy(alpha = 0.07f * intensity),
+                                1.0f to Color.Transparent,
+                            ),
+                            center = Offset(cx, cy),
+                            radius = r,
+                        ),
+                        radius = r,
+                        center = Offset(cx, cy),
+                    )
+                }
+            }
+        }
+        AppThemeStyle.GLASS -> GlassBackdrop(modifier, colors, animate, intensity)
+    }
+}
+
+/**
+ * GLASS 背景光场 —— Liquid Glass 的前提。
  *
  * 玻璃是透明的，它看起来像玻璃的唯一原因是背后有东西可折射。
  * 所以背景不是「装饰」，而是材质的组成部分。
@@ -40,19 +101,14 @@ import kotlin.math.sin
  * 2. 透明度压到 0.09–0.19，否则玻璃表面会变脏
  * 3. 漂移周期 28s，拆成 4 档相位（每档 7s + 1s 淡移）降低全屏 paint；
  *    reduce / animate=false 时不创建 infinite transition，连帧调度都停掉
- *    （HIG 明确警告避免 0.2Hz 附近的缓慢振荡）
  */
 @Composable
-fun LiquidBackdrop(
-    modifier: Modifier = Modifier,
-    colors: List<Color> = LightField,
-    animate: Boolean = true,
-    intensity: Float = 1f,
+private fun GlassBackdrop(
+    modifier: Modifier,
+    colors: List<Color>,
+    animate: Boolean,
+    intensity: Float,
 ) {
-    // 全屏光场每帧重绘三枚径向渐变，是全屏 paint 负载。
-    // reduce / animate=false 时用 snap(0.35f)：transition 没有无限动画可跑，彻底停帧。
-    // 常规态改为 4 档离散步进（0 / 0.25 / 0.5 / 0.75，每档 7s，档间 1s 淡移），
-    // 视觉上仍是缓慢呼吸，但每帧颜色差异来自 easing 插值而非持续线性推进。
     val reduce = LocalReduceMotion.current
     // reduce / animate=false 时不创建 infinite transition，彻底停帧。
     val t = if (animate && !reduce) DriftPhase() else null
@@ -67,14 +123,13 @@ fun LiquidBackdrop(
         0.35f
     }
 
-    // 深色模式必须换一套底：浅色底会让深色玻璃上的白字失去对比
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    // 深色模式下玻璃要换成深色底，否则白底玻璃上放白字
+    val dark = isSystemInDarkTheme()
 
     Canvas(modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
 
-        // 底色：极浅（或极深）的中性，让上层玻璃有对比
         drawRect(
             brush = Brush.verticalGradient(
                 if (dark) {
@@ -93,15 +148,13 @@ fun LiquidBackdrop(
             )
         )
 
-        // 色雾：位置错开、半径极大、透明度极低
         colors.forEachIndexed { i, c ->
-            val seed = i * 2.399f                  // 黄金角，避免同步
+            val seed = i * 2.399f
             val angle = phase * 6.2831855f + seed
             val cx = w * (0.20f + 0.30f * i) + cos(angle) * w * 0.10f
             val cy = h * (0.16f + 0.27f * i) + sin(angle * 0.8f) * h * 0.07f
             val r = w * (0.80f - i * 0.12f)
 
-            // 深色底上色雾要更亮一点才看得出来，但不能亮到发灰
             val a1 = if (dark) 0.30f else 0.19f
             val a2 = if (dark) 0.14f else 0.085f
 
@@ -120,8 +173,6 @@ fun LiquidBackdrop(
             )
         }
 
-        // 顶部冷光：给玻璃一个明确的光源方向
-        // 深色下改用很淡的冷白，避免整片泛白
         val topAlpha = if (dark) 0.10f else 0.50f
         drawRect(
             brush = Brush.linearGradient(
@@ -138,14 +189,15 @@ fun LiquidBackdrop(
 }
 
 /**
- * 玻璃材质修饰符。
+ * 玻璃材质修饰符 —— GLASS 风格的底层材质原语。
+ *
+ * 保持非 Composable 的纯 Modifier 签名不变，任何调用点都无需改动；
+ * 全局风格切换由 [LiquidBackdrop] 与 [GlassPanel] 消费 LocalThemeStyle 完成。
  *
  * 不用半透明色块「假装」玻璃，而是叠三层：
  * 1. 底色 —— 高透明白，透出背后光场
  * 2. 镜面边 —— 左上亮、右下暗的对角渐变描边（光打在棱上）
  * 3. 内侧高光 —— 沿上边缘的一条更亮细线，给厚度
- *
- * 三层叠在一起才读成「一块玻璃」，否则只是个灰方块。
  *
  * @param corner 圆角半径，需与调用方 shape 一致
  * @param strong true = 更实的玻璃（浮起/选中态）
@@ -164,7 +216,6 @@ fun Modifier.liquidGlass(
     return this
         .clip(shape)
         .background(base, shape)
-        // 内侧高光：贴在上边缘的一条亮线
         .drawWithCache {
             val stroke = 1.dp.toPx()
             val inset = stroke * 1.7f
@@ -189,7 +240,6 @@ fun Modifier.liquidGlass(
                 )
             }
         }
-        // 镜面边：对角渐变，左上最亮
         .border(
             width = 1.dp,
             brush = Brush.linearGradient(
@@ -217,4 +267,3 @@ private fun DriftPhase(): Float {
         label = "phase",
     ).value
 }
-

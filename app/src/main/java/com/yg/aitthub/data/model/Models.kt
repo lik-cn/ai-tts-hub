@@ -4,6 +4,21 @@ import com.yg.aitthub.tts.core.Emotion
 import kotlinx.serialization.Serializable
 
 /**
+ * 应用视觉风格。
+ *
+ * 存进 AppState 而不是单独 SP，是为了让导出/导入能带上主题选择。
+ * 旧 state.json 没有 themeStyle 字段时，kotlinx.serialization 会走
+ * AppState 里该字段的默认值 GLASS，不会让旧文件反序列化失败。
+ */
+@Serializable
+enum class AppThemeStyle {
+    GLASS,
+    APPLE,
+    DARK,
+    ;
+}
+
+/**
  * 一条 API 配置。
  * 注意：这里不存 API Key，Key 在 EncryptedSharedPreferences 里，按 id 关联。
  */
@@ -115,5 +130,7 @@ data class AppState(
     /** 音色使用状态（最近使用/收藏） */
     val voiceUsage: com.yg.aitthub.data.model.VoiceUsage =
         com.yg.aitthub.data.model.VoiceUsage(),
+    /** 当前视觉风格；旧 state.json 缺字段时自动使用 GLASS */
+    val themeStyle: AppThemeStyle = AppThemeStyle.GLASS,
     val version: Int = 1,
 )

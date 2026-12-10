@@ -136,3 +136,45 @@ val GlowViolet = TintIndigo
 val GlowBlue = TintBlue
 val GlowCyan = TintTeal
 val GlowPalette = LightField
+
+// ---------- 苹果原生风（APPLE） ----------
+// 特征：系统蓝 + 墨色文字 + 白卡 + 极细分隔线；无玻璃折射、无高光。
+
+/** 主强调色：Apple 系统蓝 */
+val AppleBlue = Color(0xFF0066CC)
+/** 按下/深色承载时的深蓝 */
+val AppleBlueDeep = Color(0xFF00509E)
+/** 墨色正文，与全局 Ink 同值，单独给出便于主题层引用 */
+val AppleInk = Color(0xFF1D1D1F)
+/** 次要文字 */
+val AppleMuted = Color(0xFF6E6E73)
+/** 分组画布（iOS systemGroupedBackground） */
+val AppleCanvas = Color(0xFFF5F5F7)
+/** 卡片/列表项底色：纯白 */
+val AppleCard = Color(0xFFFFFFFF)
+/** 次级填充（输入框、禁用态） */
+val AppleFill = Color(0xFFEFEFF4)
+/** 发丝分隔线 */
+val AppleHairline = Color(0x1A1D1D1F)
+
+// ---------- 深色工具风（DARK） ----------
+// 特征：近黑画布 + 薰衣草强调 + 发丝边框；信息密度高，弱化装饰。
+
+/** 主画布 */
+val ToolCanvas = Color(0xFF0A0A0C)
+/** 卡片/面板底色 */
+val ToolCard = Color(0xFF121216)
+/** 抬升一档（选中、悬浮） */
+val ToolRaised = Color(0xFF1B1B21)
+/** 强调色：薰衣草 */
+val ToolAccent = Color(0xFF5E6AD2)
+/** 强调色的低透明承载 */
+val ToolAccentSoft = Color(0x335E6AD2)
+/** 主文字 */
+val ToolInk = Color(0xFFEDEEF2)
+/** 次要文字 */
+val ToolMuted = Color(0xFF8B8D98)
+/** 发丝边框：暗底上用低透明白 */
+val ToolHairline = Color(0x2EFFFFFF)
+/** 更弱的发丝分隔 */
+val ToolHairlineSoft = Color(0x1AFFFFFF)

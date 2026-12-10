@@ -24,9 +24,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,12 +61,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.yg.aitthub.data.model.AppThemeStyle
 import com.yg.aitthub.ui.screens.ApiEditScreen
 import com.yg.aitthub.ui.screens.ApiListScreen
 import com.yg.aitthub.ui.screens.BgmScreen
@@ -79,8 +84,10 @@ import com.yg.aitthub.ui.screens.SoundLibraryScreen
 import com.yg.aitthub.ui.screens.VoiceScreen
 import com.yg.aitthub.ui.theme.AiTtsHubTheme
 import com.yg.aitthub.ui.theme.LocalReduceMotion
+import com.yg.aitthub.ui.theme.LocalThemeStyle
 import com.yg.aitthub.ui.theme.Motion
 import com.yg.aitthub.ui.theme.SpecularTop
+import com.yg.aitthub.ui.theme.StyleTokens
 
 /**
  * 入口 Activity。
@@ -237,7 +244,29 @@ fun AppRoot() {
 }
 
 /**
- * 浮动玻璃胶囊底栏。
+ * 底栏入口 —— 按当前视觉风格分派，导航逻辑三套完全一致。
+ *
+ * - GLASS：浮动玻璃胶囊（原样保留）
+ * - APPLE：浅色实底 + 发丝顶边 + 无选中色块的系统蓝 TabBar
+ * - DARK：近黑实底 + 发丝顶边 + 薰衣草强调
+ *
+ * 颜色一律走 colorScheme（t1 已把三套色板注入），选中色块只用于 DARK。
+ */
+@Composable
+private fun LiquidTabBar(
+    tabs: List<Tab>,
+    currentRoute: String?,
+    backStack: androidx.navigation.NavBackStackEntry?,
+    onSelect: (String) -> Unit,
+) {
+    when (LocalThemeStyle.current) {
+        AppThemeStyle.GLASS -> GlassTabBar(tabs, currentRoute, backStack, onSelect)
+        AppThemeStyle.APPLE, AppThemeStyle.DARK -> NativeTabBar(tabs, currentRoute, backStack, onSelect)
+    }
+}
+
+/**
+ * 浮动玻璃胶囊底栏（GLASS）。
  *
  * 材质：真玻璃 —— 半透明白底 + 镜面边 + 内侧高光，
  * 让页面内容从底下透过去，而不是一条不透明的黑条。
@@ -247,7 +276,7 @@ fun AppRoot() {
  * 中间态就指向了终态。
  */
 @Composable
-private fun LiquidTabBar(
+private fun GlassTabBar(
     tabs: List<Tab>,
     currentRoute: String?,
     backStack: androidx.navigation.NavBackStackEntry?,
@@ -276,8 +305,8 @@ private fun LiquidTabBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { tab ->
-                val selected = backStack?.destination?.hierarchy
-                    ?.any { it.route == tab.route } == true
+                val selected = currentRoute == tab.route ||
+                    backStack?.destination?.hierarchy?.any { it.route == tab.route } == true
                 TabButton(
                     tab = tab,
                     selected = selected,
@@ -296,7 +325,64 @@ private fun LiquidTabBar(
 }
 
 /**
- * 单个 Tab。
+ * 原生平底 TabBar（APPLE / DARK 共用骨架）。
+ *
+ * 底色取 colorScheme.surface：APPLE=纯白、DARK=近黑；
+ * 顶边取 tokens.borderWidth 与 colorScheme.outline；
+ * 选中色取 colorScheme.primary：APPLE=系统蓝、DARK=薰衣草。
+ * 颜色与几何均来自 t1/t2，页面不复制色值。
+ */
+@Composable
+private fun NativeTabBar(
+    tabs: List<Tab>,
+    currentRoute: String?,
+    backStack: androidx.navigation.NavBackStackEntry?,
+    onSelect: (String) -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val reduce = LocalReduceMotion.current
+    val style = LocalThemeStyle.current
+    val tokens = StyleTokens.of(style)
+
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        // 发丝顶边：苹果与深色共用的分隔语言，不用阴影
+        Spacer(
+            Modifier
+                .fillMaxWidth()
+                .height(tokens.borderWidth)
+                .background(MaterialTheme.colorScheme.outline),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route ||
+                    backStack?.destination?.hierarchy?.any { it.route == tab.route } == true
+                NativeTabButton(
+                    tab = tab,
+                    selected = selected,
+                    reduceMotion = reduce,
+                    style = style,
+                    radius = tokens.chipRadius,
+                    onClick = {
+                        if (!selected) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(tab.route)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 单个 Tab（GLASS）。
  *
  * 选中时：黑色胶囊底 + 白色图标 + 展开的文字标签。
  * 胶囊用 scale + fade 出现，而不是宽度动画 —— 宽度动画会触发
@@ -378,5 +464,74 @@ private fun TabButton(
                 )
             }
         }
+    }
+}
+
+/**
+ * 单个 Tab（APPLE / DARK）：图标在上、标签在下的原生排布。
+ *
+ * APPLE 选中只改图标与文字颜色，不绘制 Material 风格色块；
+ * DARK 用低透明薰衣草承载当前项。触控高度由 heightIn 保证 48dp。
+ */
+@Composable
+private fun NativeTabButton(
+    tab: Tab,
+    selected: Boolean,
+    reduceMotion: Boolean,
+    style: AppThemeStyle,
+    radius: Dp,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        targetValue = if (selected && style == AppThemeStyle.DARK) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(Motion.FEEDBACK, easing = Motion.EaseOut),
+        label = "nativeTabBg",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (reduceMotion || selected) 1f else 0.94f,
+        animationSpec = Motion.press(),
+        label = "nativeTabIcon",
+    )
+    val tint = if (selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(radius))
+            .background(bg)
+            .heightIn(min = Motion.TOUCH_TARGET.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            tab.icon,
+            contentDescription = tab.label,
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
+            tint = tint,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            tab.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }

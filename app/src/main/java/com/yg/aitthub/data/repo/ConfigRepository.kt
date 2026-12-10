@@ -11,6 +11,7 @@ import com.yg.aitthub.data.model.FinishedAudio
 import com.yg.aitthub.data.model.LlmConfig
 import com.yg.aitthub.data.model.MusicTrack
 import com.yg.aitthub.data.model.ProductPlayerConfig
+import com.yg.aitthub.data.model.AppThemeStyle
 import com.yg.aitthub.data.model.RolePool
 import com.yg.aitthub.data.model.ServerConfig
 import com.yg.aitthub.data.model.SoundEffect
@@ -268,6 +269,14 @@ class ConfigRepository(context: Context) {
 
     suspend fun setActive(configId: String?, voiceId: String?) {
         persist(_state.value.copy(active = ActiveSelection(configId, voiceId)))
+    }
+
+    // ---------- 主题风格 ----------
+
+    /** 持久化当前视觉风格，沿用统一的 persist 落盘机制。 */
+    suspend fun saveThemeStyle(style: AppThemeStyle) {
+        if (_state.value.themeStyle == style) return
+        persist(_state.value.copy(themeStyle = style))
     }
 
     // ---------- 服务配置 ----------
