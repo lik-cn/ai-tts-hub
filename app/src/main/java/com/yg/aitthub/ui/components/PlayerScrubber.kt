@@ -1,6 +1,5 @@
 package com.yg.aitthub.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -139,9 +138,16 @@ fun PlayerScrubber(
                                     onScrubFinished(value)
                                     committed = true
                                 }
-                                PointerEventType.Cancel -> {
-                                    dragging = false
-                                    committed = true
+                                else -> {
+                                    // 指针被取消（来电/系统手势）时 changes 的 pressed=false。
+                                    // 清掉调用方草稿，否则 progressDraft 残留会让进度条卡在旧值。
+                                    if (!change.pressed) {
+                                        dragging = false
+                                        val final = draft ?: value
+                                        draft = null
+                                        onScrubFinished(final)
+                                        committed = true
+                                    }
                                 }
                             }
                             change.consume()
@@ -221,7 +227,7 @@ fun PlayerScrubber(
             }
 
             // 6) 时间气泡：独立 Box + offset 定位，不参与布局、不触发重组。
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = dragging,
                 enter = fadeIn(tween(Motion.FADE_OUT)),
                 exit = fadeOut(tween(Motion.FADE_OUT)),

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,7 +39,7 @@ import kotlin.math.sin
  * 1. 色雾半径远大于屏幕，避免看出「圆」的边界
  * 2. 透明度压到 0.09–0.19，否则玻璃表面会变脏
  * 3. 漂移周期 28s，拆成 4 档相位（每档 7s + 1s 淡移）降低全屏 paint；
- *    reduce / animate=false 时 animationSpec 换成 snap()，连帧调度都停掉
+ *    reduce / animate=false 时不创建 infinite transition，连帧调度都停掉
  *    （HIG 明确警告避免 0.2Hz 附近的缓慢振荡）
  */
 @Composable
@@ -55,21 +54,9 @@ fun LiquidBackdrop(
     // 常规态改为 4 档离散步进（0 / 0.25 / 0.5 / 0.75，每档 7s，档间 1s 淡移），
     // 视觉上仍是缓慢呼吸，但每帧颜色差异来自 easing 插值而非持续线性推进。
     val reduce = LocalReduceMotion.current
-    val transition = rememberInfiniteTransition(label = "drift")
-    val t by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = if (animate && !reduce) {
-            infiniteRepeatable(
-                animation = tween(Motion.ORB_DRIFT, easing = Motion.EaseOut),
-                repeatMode = RepeatMode.Restart,
-            )
-        } else {
-            snap(0.35f)
-        },
-        label = "phase",
-    )
-    val phase = if (animate && !reduce) {
+    // reduce / animate=false 时不创建 infinite transition，彻底停帧。
+    val t = if (animate && !reduce) DriftPhase() else null
+    val phase = if (t != null) {
         // 把连续 t 量化为 4 档，再用 t 的小数段做 1s 淡移（7s 稳 + 1s 移 = 8s/档）。
         val stepped = (t * 4f).toInt().coerceIn(0, 3) * 0.25f
         val local = (t * 4f) % 1f
@@ -214,4 +201,19 @@ fun Modifier.liquidGlass(
             ),
             shape = shape,
         )
+/** 光场漂移相位。只在需要动时调用；绘制端把连续值量化为 4 档。 */
+@Composable
+private fun DriftPhase(): Float {
+    val transition = rememberInfiniteTransition(label = "drift")
+    return transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(Motion.ORB_DRIFT, easing = Motion.EaseOut),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "phase",
+    ).value
+}
+
 }

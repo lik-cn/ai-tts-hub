@@ -5,7 +5,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -31,7 +30,7 @@ import kotlin.math.sin
  * - 静止时保持一个稳定的低振幅，不能完全归零（那看起来像坏了）
  * - 循环周期 1.6s，落在人耳舒适的呼吸节奏
  * - 静止与减弱动效统一稳态相位 0.15f，消除"动画卡住"的观感；
- *   reduce 时 animationSpec 直接换成 snap()，连帧调度都停掉
+ *   reduce 时不创建 infinite transition，连帧调度都停掉
  */
 @Composable
 fun SoundWave(
@@ -43,23 +42,10 @@ fun SoundWave(
     maxHeight: Dp = 20.dp,
 ) {
     val reduce = LocalReduceMotion.current
-    val transition = rememberInfiniteTransition(label = "wave")
-    val t by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        // reduce / 非播放态都用 snap()：transition 根本没有无限动画可跑，彻底停帧。
-        animationSpec = if (reduce || !active) {
-            snap(0f)
-        } else {
-            infiniteRepeatable(
-                animation = tween(Motion.WAVE_LOOP, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            )
-        },
-        label = "t",
-    )
-    // stop 与 reduce 的稳态相位统一为 0.15f，不再出现两种"静止高度"。
-    val phase = if (reduce || !active) 0.15f else t
+    // reduce / 非播放态：连 infinite transition 都不创建，彻底停帧。
+    // animateFloat 的 spec 不能把 snap 与 infiniteRepeatable 混在一个 if 里（类型不同），
+    // 所以抽出独立 composable：只有需要动画时才调用它。
+    val phase = if (reduce || !active) 0.15f else WavePhase()
 
     Canvas(modifier.size(width = (barWidth + 3.dp) * barCount, height = maxHeight)) {
         val bw = barWidth.toPx()
@@ -99,22 +85,8 @@ fun StatusDot(
     size: Dp = 8.dp,
 ) {
     val reduce = LocalReduceMotion.current
-    val transition = rememberInfiniteTransition(label = "dot")
-    val alpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.5f,
-        // reduce 时 snap(1f)：没有无限动画在调度帧，只剩静态实心点。
-        animationSpec = if (reduce) {
-            snap(1f)
-        } else {
-            infiniteRepeatable(
-                animation = tween(Motion.DOT_LOOP, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            )
-        },
-        label = "dotAlpha",
-    )
-    val a = if (reduce) 1f else alpha
+    // reduce 时不创建无限动画，直接固定 alpha
+    val a = if (reduce) 1f else DotAlpha()
 
     Canvas(modifier.size(size * 2)) {
         val r = size.toPx() / 2
@@ -130,4 +102,34 @@ fun StatusDot(
             )
         }
     }
+/** 波形相位动画。只在需要动时被调用，reduce 时不调用即无帧调度。 */
+@Composable
+private fun WavePhase(): Float {
+    val transition = rememberInfiniteTransition(label = "wave")
+    return transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(Motion.WAVE_LOOP, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "t",
+    ).value
+}
+
+/** 状态点呼吸 alpha。只在需要动时被调用。 */
+@Composable
+private fun DotAlpha(): Float {
+    val transition = rememberInfiniteTransition(label = "dot")
+    return transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(Motion.DOT_LOOP, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "dotAlpha",
+    ).value
+}
+
 }

@@ -230,8 +230,10 @@ fun ProductPlayerScreen(nav: NavController) {
                     // 72dp 主控：玻璃材质 + 镜面边 + 按压物理，单一热区。
                     val interaction = remember { MutableInteractionSource() }
                     val pressed by interaction.collectIsPressedAsState()
+                    // 主播放按钮 0.96 缩放（MOTION_REDESIGN §2.1 播放器控制），
+                    // 比大面板 PRESS_PANEL 更明显；press 弹簧临界阻尼、按下即响应。
                     val playScale by animateFloatAsState(
-                        targetValue = if (pressed && !reduce) Motion.PRESS_PANEL else 1f,
+                        targetValue = if (pressed && !reduce) 0.96f else 1f,
                         animationSpec = Motion.press(),
                         label = "playScale",
                     )
