@@ -6,7 +6,6 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import java.io.File
-import java.nio.ByteBuffer
 
 /**
  * 音频混音器：把背景音乐/音效解码成 PCM，与人声混合。
@@ -27,98 +26,141 @@ object AudioMixer {
      * @param pathOrUri 本地文件路径或 content:// URI
      */
     fun decodeToPcm(context: Context, pathOrUri: String): ShortArray? {
+        var extractor: MediaExtractor? = null
+        var codec: MediaCodec? = null
         return try {
-            val extractor = MediaExtractor()
+            val ex = MediaExtractor().also { extractor = it }
             val uri = if (pathOrUri.startsWith("/")) {
                 Uri.fromFile(File(pathOrUri))
             } else Uri.parse(pathOrUri)
-            extractor.setDataSource(context, uri, null)
+            ex.setDataSource(context, uri, null)
 
             var audioTrack = -1
-            for (i in 0 until extractor.trackCount) {
-                val fmt = extractor.getTrackFormat(i)
+            for (i in 0 until ex.trackCount) {
+                val fmt = ex.getTrackFormat(i)
                 if (fmt.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
                     audioTrack = i
                     break
                 }
             }
-            if (audioTrack < 0) {
-                extractor.release()
-                return null
-            }
+            if (audioTrack < 0) return null
 
-            extractor.selectTrack(audioTrack)
-            val format = extractor.getTrackFormat(audioTrack)
+            ex.selectTrack(audioTrack)
+            val format = ex.getTrackFormat(audioTrack)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
-            val codec = MediaCodec.createDecoderByType(mime)
-            codec.configure(format, null, null, 0)
-            codec.start()
+            // 边界：采样率/声道数非法时 MediaCodec 解码可能产出空缓冲或抛异常，
+            // 这里给安全默认值，避免后续 resample/声道合并出现除零或越界。
+            val srcRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).takeIf { it > 0 }
+                ?: TARGET_RATE
+            val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
 
-            val out = mutableListOf<Short>()
+            val dec = MediaCodec.createDecoderByType(mime).also { codec = it }
+            dec.configure(format, null, null, 0)
+            dec.start()
+
+            // 用可增长的 ShortArray 累积，而不是 mutableListOf<Short>：
+            // 后者会把每个采样装箱成 Short 对象，几分钟音频就是几十万个对象，
+            // 低端机很容易 OOM。累积结构内部只有一份原始数组。
+            val out = ShortAccumulator()
             val bufferInfo = MediaCodec.BufferInfo()
-            val inputBuffers = codec.inputBuffers
             var sawInputEOS = false
             var sawOutputEOS = false
             val timeout = 10_000L
 
             while (!sawOutputEOS) {
                 if (!sawInputEOS) {
-                    val inIndex = codec.dequeueInputBuffer(timeout)
+                    val inIndex = dec.dequeueInputBuffer(timeout)
                     if (inIndex >= 0) {
-                        val buf = inputBuffers[inIndex]
+                        val buf = dec.getInputBuffer(inIndex) ?: break
                         buf.clear()
-                        val size = extractor.readSampleData(buf, 0)
+                        val size = ex.readSampleData(buf, 0)
                         if (size < 0) {
-                            codec.queueInputBuffer(
+                            dec.queueInputBuffer(
                                 inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM
                             )
                             sawInputEOS = true
                         } else {
-                            codec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
-                            extractor.advance()
+                            dec.queueInputBuffer(inIndex, 0, size, ex.sampleTime, 0)
+                            ex.advance()
                         }
                     }
                 }
 
-                val outIndex = codec.dequeueOutputBuffer(bufferInfo, timeout)
+                val outIndex = dec.dequeueOutputBuffer(bufferInfo, timeout)
                 if (outIndex >= 0) {
-                    val outBuf = codec.getOutputBuffer(outIndex)
+                    val outBuf = dec.getOutputBuffer(outIndex)
                     if (outBuf != null) {
-                        outBuf.position(bufferInfo.offset)
-                        outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                        val s = ShortArray(bufferInfo.size / 2)
-                        outBuf.asShortBuffer().get(s)
-                        // 重采样到目标采样率（最近邻）
-                        val srcRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        val resampled = resampleShorts(s, srcRate, TARGET_RATE)
-                        // 立体声 → 单声道
-                        val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        if (channels >= 2) {
-                            for (i in resampled.indices step 2) {
-                                val l = resampled[i].toInt()
-                                val r = resampled.getOrElse(i + 1) { resampled[i] }.toInt()
-                                out.add(((l + r) / 2).toShort())
+                        // 边界：size 必须是非负偶数，且 offset+size 不越界，
+                        // 否则 asShortBuffer().get() 会抛异常或读到脏数据。
+                        val validSize = bufferInfo.size
+                            .takeIf { it >= 2 && it % 2 == 0 }
+                            ?.coerceAtMost(outBuf.capacity() - bufferInfo.offset.coerceAtLeast(0))
+                            ?: 0
+                        if (validSize > 0) {
+                            outBuf.position(bufferInfo.offset)
+                            outBuf.limit(bufferInfo.offset + validSize)
+                            val s = ShortArray(validSize / 2)
+                            outBuf.asShortBuffer().get(s)
+                            // 重采样到目标采样率（最近邻）
+                            val resampled = resampleShorts(s, srcRate, TARGET_RATE)
+                            // 立体声 → 单声道
+                            if (channels >= 2) {
+                                var i = 0
+                                while (i < resampled.size) {
+                                    val l = resampled[i].toInt()
+                                    val r = resampled.getOrElse(i + 1) { resampled[i] }.toInt()
+                                    out.add(((l + r) / 2).toShort())
+                                    i += 2
+                                }
+                            } else {
+                                out.addAll(resampled)
                             }
-                        } else {
-                            out.addAll(resampled.asIterable())
                         }
                     }
-                    codec.releaseOutputBuffer(outIndex, false)
+                    dec.releaseOutputBuffer(outIndex, false)
                     if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
                         sawOutputEOS = true
                     }
                 } else if (outIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
-                    // ignore
+                    // 缓冲区变了由 getOutputBuffer(index) 自动适配，无需处理
                 }
             }
 
-            codec.stop()
-            codec.release()
-            extractor.release()
-            out.toShortArray()
+            return out.toShortArray()
         } catch (e: Exception) {
             null
+        } finally {
+            // 无论成功/失败/中途 return，都必须释放底层解码器，否则连续试听会耗尽 MediaCodec 实例。
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { extractor?.release() }
         }
+    }
+
+    /** 可增长的 Short 累积器，避免逐采样装箱。 */
+    private class ShortAccumulator(initialCapacity: Int = 4096) {
+        private var data = ShortArray(initialCapacity)
+        private var size = 0
+
+        fun add(value: Short) {
+            ensureCapacity(size + 1)
+            data[size++] = value
+        }
+
+        fun addAll(values: ShortArray) {
+            ensureCapacity(size + values.size)
+            values.copyInto(data, size)
+            size += values.size
+        }
+
+        private fun ensureCapacity(needed: Int) {
+            if (needed <= data.size) return
+            var cap = data.size
+            while (cap < needed) cap = if (cap > Int.MAX_VALUE / 2) Int.MAX_VALUE else cap * 2
+            data = data.copyOf(cap)
+        }
+
+        fun toShortArray(): ShortArray = data.copyOf(size)
     }
 
     /**
@@ -164,7 +206,11 @@ object AudioMixer {
 
         if (offsetMs < 0) {
             // 提前：音效从 0 开始，人声后移 |offsetMs|
-            val leadSamples = -offsetMs * samplesPerMs
+            // 边界：offsetMs 极小（Int.MIN_VALUE）取负会溢出成负数，导致 ShortArray(负数) 崩溃。
+            val leadSamples = (-offsetMs.toLong() * samplesPerMs)
+                .coerceAtLeast(0L)
+                .coerceAtMost(Int.MAX_VALUE.toLong() / 2)
+                .toInt()
             val out = ShortArray(leadSamples + maxOf(voice.size, effect.size))
             // 音效铺在前段
             for (i in effect.indices) {
@@ -185,7 +231,8 @@ object AudioMixer {
         }
 
         // 同步或延后：音效从 offsetMs 处开始
-        val start = offsetMs * samplesPerMs
+        // 边界：offsetMs 很大时乘法溢出会变成负数，进而 out[pos] 越界；夹紧到安全上限即可。
+        val start = (offsetMs.toLong() * samplesPerMs).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val out = voice.copyOf()
         for (i in effect.indices) {
             val pos = start + i
@@ -311,8 +358,11 @@ object AudioMixer {
 
     /** 把 PCM 转成 WAV 字节 */
     fun toWav(pcm: ShortArray): ByteArray {
-        val dataSize = pcm.size * 2
-        val out = ByteArray(44 + dataSize)
+        // 边界：WAV 头用 32bit 无符号长度字段，超过 4GiB 会回绕成错误时长。
+        // 用 Long 计算并在溢出前夹紧，避免分配超大数组。
+        val dataSize = pcm.size.toLong() * 2L
+        require(dataSize <= Int.MAX_VALUE - 44L) { "PCM 过大，无法封装为 WAV" }
+        val out = ByteArray(44 + dataSize.toInt())
         fun putStr(off: Int, s: String) = s.toByteArray(Charsets.US_ASCII).copyInto(out, off)
         fun put32(off: Int, v: Int) {
             out[off] = (v and 0xFF).toByte()
@@ -325,7 +375,7 @@ object AudioMixer {
             out[off + 1] = ((v shr 8) and 0xFF).toByte()
         }
         putStr(0, "RIFF")
-        put32(4, dataSize + 36)
+        put32(4, dataSize.toInt() + 36)
         putStr(8, "WAVE")
         putStr(12, "fmt ")
         put32(16, 16)
@@ -336,7 +386,7 @@ object AudioMixer {
         put16(32, 2)
         put16(34, 16)
         putStr(36, "data")
-        put32(40, dataSize)
+        put32(40, dataSize.toInt())
         for (i in pcm.indices) {
             val b = pcm[i].toInt()
             out[44 + i * 2] = (b and 0xFF).toByte()
@@ -363,13 +413,17 @@ object AudioMixer {
             offset += 8 + size + (size % 2)
         }
         if (dataStart < 0) return null
-        val out = ShortArray(dataLen / 2)
+        // 边界：dataLen 为奇数时最后一字节不成采样，向下取整；dataStart 可能被畸形头推到文件外。
+        val safeDataLen = (dataLen / 2) * 2
+        if (safeDataLen <= 0 || dataStart + safeDataLen > bytes.size) return null
+        val out = ShortArray(safeDataLen / 2)
         for (i in out.indices) {
             val lo = bytes[dataStart + i * 2].toInt() and 0xFF
             val hi = bytes[dataStart + i * 2 + 1].toInt() and 0xFF
             out[i] = (lo or (hi shl 8)).toShort()
         }
-        return resampleShorts(out, le32(bytes, 24), TARGET_RATE)
+        val rate = le32(bytes, 24).takeIf { it > 0 } ?: TARGET_RATE
+        return resampleShorts(out, rate, TARGET_RATE)
     }
 
     private fun le32(b: ByteArray, off: Int): Int =
@@ -403,8 +457,10 @@ object AudioMixer {
     }
 
     private fun resampleShorts(src: ShortArray, fromRate: Int, toRate: Int): ShortArray {
-        if (fromRate == toRate || fromRate <= 0) return src
-        val outSize = (src.size.toLong() * toRate / fromRate).toInt()
+        if (src.isEmpty() || fromRate == toRate || fromRate <= 0 || toRate <= 0) return src
+        // 边界：用 Long 算长度，防止极端采样率下 Int 溢出成负数导致 ShortArray(负数)。
+        val outSize = (src.size.toLong() * toRate / fromRate)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
         val out = ShortArray(outSize)
         for (i in 0 until outSize) {
             val srcIdx = (i.toLong() * fromRate / toRate).toInt().coerceIn(0, src.size - 1)

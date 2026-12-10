@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,25 +25,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +55,7 @@ import com.yg.aitthub.audio.PreviewPlayer
 import com.yg.aitthub.data.model.VoiceSettings
 import com.yg.aitthub.tts.ProviderRegistry
 import com.yg.aitthub.ui.EmptyState
+import com.yg.aitthub.ui.components.AppScreenScaffold
 import com.yg.aitthub.ui.components.ParamSlider
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassSection
@@ -70,7 +64,7 @@ import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.components.UnsupportedNote
 import com.yg.aitthub.ui.rememberMainViewModel
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PreviewScreen(nav: NavController) {
     val vm = rememberMainViewModel()
@@ -130,24 +124,13 @@ fun PreviewScreen(nav: NavController) {
         extras = extras,
     )
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("试听中心", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = { player.stop(); nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
-        },
+    AppScreenScaffold(
+        title = "试听中心",
+        onBack = { player.stop(); nav.popBackStack() },
     ) { pad ->
         LazyColumn(
-            modifier = Modifier.padding(pad).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = pad,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // 播放器卡片

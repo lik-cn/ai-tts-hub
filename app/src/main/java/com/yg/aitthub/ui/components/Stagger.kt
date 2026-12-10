@@ -58,12 +58,12 @@ fun StaggerIn(
     AnimatedVisibility(
         visible = visible,
         enter = if (reduce) {
-            fadeIn(tween(180))
+            fadeIn(tween(Motion.FADE))
         } else {
             fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) +
                     slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 6 }
         },
-        exit = fadeOut(tween(120)),
+        exit = fadeOut(tween(Motion.FADE_OUT)),
     ) {
         content()
     }
@@ -95,7 +95,7 @@ fun StaggerInItem(
     AnimatedVisibility(
         visible = visible,
         enter = if (reduce) {
-            fadeIn(tween(160))
+            fadeIn(tween(Motion.FADE - 20))
         } else {
             fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) +
                     slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 8 }

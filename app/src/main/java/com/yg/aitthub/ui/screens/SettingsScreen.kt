@@ -2,48 +2,41 @@ package com.yg.aitthub.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.yg.aitthub.ui.components.AppScreenScaffold
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.MonoStyle
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(nav: NavController) {
     val vm = rememberMainViewModel()
@@ -53,28 +46,17 @@ fun SettingsScreen(nav: NavController) {
     var showImport by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("设置", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
-        },
+    AppScreenScaffold(
+        title = "设置",
+        onBack = { nav.popBackStack() },
     ) { pad ->
         LazyColumn(
-            modifier = Modifier.padding(pad).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = pad,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item { StaggerIn(0) { GlassSection("缓存") } }
-            item {
+            item(key = "cache_section") { StaggerIn(0) { GlassSection("缓存") } }
+            item(key = "cache") {
                 StaggerIn(1) {
                     GlassPanel {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -104,7 +86,7 @@ fun SettingsScreen(nav: NavController) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             OutlinedButton(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(9999.dp),
+                                shape = RoundedCornerShape(9999.dp),
                                 onClick = { vm.clearCache() },
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text("清空缓存") }
@@ -113,8 +95,8 @@ fun SettingsScreen(nav: NavController) {
                 }
             }
 
-            item { StaggerIn(2) { GlassSection("数据") } }
-            item {
+            item(key = "data_section") { StaggerIn(2) { GlassSection("数据") } }
+            item(key = "data") {
                 StaggerIn(3) {
                     GlassPanel {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -124,12 +106,12 @@ fun SettingsScreen(nav: NavController) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Button(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(9999.dp),
+                                shape = RoundedCornerShape(9999.dp),
                                 onClick = { clipboard.setText(AnnotatedString(vm.exportJson())) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text("导出到剪贴板") }
                             OutlinedButton(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(9999.dp),
+                                shape = RoundedCornerShape(9999.dp),
                                 onClick = { showImport = true },
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text("从剪贴板导入") }
@@ -138,8 +120,8 @@ fun SettingsScreen(nav: NavController) {
                 }
             }
 
-            item { StaggerIn(4) { GlassSection("关于") } }
-            item {
+            item(key = "about_section") { StaggerIn(4) { GlassSection("关于") } }
+            item(key = "about") {
                 StaggerIn(5) {
                     GlassPanel {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -158,12 +140,13 @@ fun SettingsScreen(nav: NavController) {
                 }
             }
 
-            item { Spacer(Modifier.height(20.dp)) }
+            item(key = "tail") { Spacer(Modifier.height(20.dp)) }
         }
     }
 
     if (showImport) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { showImport = false },
             title = { Text("导入配置") },
             text = {
@@ -176,8 +159,8 @@ fun SettingsScreen(nav: NavController) {
                 )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(9999.dp),
+                TextButton(
+                    shape = RoundedCornerShape(9999.dp),
                     onClick = {
                         vm.importJson(importText)
                         showImport = false
@@ -186,7 +169,7 @@ fun SettingsScreen(nav: NavController) {
                 ) { Text("导入") }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { showImport = false }) {
+                TextButton(onClick = { showImport = false }) {
                     Text("取消")
                 }
             },

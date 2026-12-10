@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +29,8 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.data.model.SoundEffect
+import com.yg.aitthub.ui.components.AppScreenContentPadding
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlowBackground
@@ -71,6 +73,8 @@ fun SoundLibraryScreen(nav: NavController) {
     val vm = rememberMainViewModel()
     val st by app.repo.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    // 页面局部提示通道：替代原先的 Toast.makeText（Composable 内不直接弹 Toast）。
+    val snackbarHostState = remember { SnackbarHostState() }
 
     // 文件选择：音频文件
     // 单个音频文件导入
@@ -101,20 +105,14 @@ fun SoundLibraryScreen(nav: NavController) {
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                runCatching {
+                try {
                     val result = com.yg.aitthub.data.io.SoundPackImporter.import(ctx, uri)
                     result.effects.forEach { app.repo.addSoundEffect(it) }
-                    result
-                }.onSuccess { result ->
-                    android.widget.Toast.makeText(
-                        ctx,
-                        "已导入 ${result.total} 个音效" + if (result.skipped > 0) "，跳过 ${result.skipped}" else "",
-                        android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                }.onFailure { e ->
-                    android.widget.Toast.makeText(
-                        ctx, "导入失败：${e.message}", android.widget.Toast.LENGTH_SHORT,
-                    ).show()
+                    snackbarHostState.showSnackbar(
+                        "已导入 ${result.total} 个音效" + if (result.skipped > 0) "，跳过 ${result.skipped}" else ""
+                    )
+                } catch (e: Exception) {
+                    snackbarHostState.showSnackbar("导入失败：${e.message}")
                 }
             }
         }
@@ -174,7 +172,7 @@ fun SoundLibraryScreen(nav: NavController) {
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 108.dp),
+            contentPadding = AppScreenContentPadding,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -328,10 +326,16 @@ fun SoundLibraryScreen(nav: NavController) {
 
             item { Spacer(Modifier.height(20.dp)) }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 
     editingCategory?.let { effect ->
         androidx.compose.material3.AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { editingCategory = null },
             title = { Text("设置分类") },
             text = {

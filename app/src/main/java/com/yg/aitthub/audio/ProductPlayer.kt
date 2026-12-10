@@ -75,6 +75,22 @@ class ProductPlayer(
     private var sleepJob: Job? = null
     private var playedIndexes = mutableSetOf<Int>()
 
+    /**
+     * 准备代次：每次 playAt/stop 都自增。
+     *
+     * prepareDataSource 在 IO 线程跑，切歌/调速/stop 时上一轮可能还没结束；
+     * 若不加区分，旧任务完成后仍会 start() 并覆盖新曲目的状态（典型异步竞态）。
+     * 回调时比对代次，只让最新一轮提交状态。
+     */
+    private var prepareGeneration = 0
+
+    /** 一次成功准备的产物，先备齐再统一提交，避免中途污染 StateFlow。 */
+    private data class PreparedTrack(
+        val player: MediaPlayer,
+        val tempFile: File,
+        val durationMs: Long,
+    )
+
     /** 设置播放队列并开始播放指定项 */
     fun setQueue(list: List<FinishedAudio>, startIndex: Int = 0) {
         queue = list
@@ -87,17 +103,26 @@ class ProductPlayer(
 
     fun play() {
         if (queue.isEmpty()) return
-        if (currentIndex < 0) {
-            playAt(0)
-        } else if (player != null) {
-            runCatching { player?.start() }
-            _playing.value = true
+        when {
+            currentIndex < 0 -> playAt(0)
+            // 准备中：不能拿上一首的旧 player 去 start，否则会先响一声错的内容。
+            // 准备完成后会自动按 autoPlay 启动，这里只需等待。
+            _preparing.value -> return
+            player != null -> {
+                runCatching { player?.start() }
+                _playing.value = true
+                startProgressLoop()
+            }
+            // currentIndex 有效但播放器已被释放（如 prepare 失败）：重新准备当前项。
+            else -> playAt(currentIndex)
         }
     }
 
     fun pause() {
         runCatching { player?.takeIf { it.isPlaying }?.pause() }
         _playing.value = false
+        progressJob?.cancel()
+        progressJob = null
     }
 
     fun toggle() {
@@ -142,6 +167,7 @@ class ProductPlayer(
     /** 播指定下标（变速处理在后台线程） */
     private fun playAt(index: Int, autoPlay: Boolean = true) {
         if (index !in queue.indices) return
+        val generation = ++prepareGeneration
         releasePlayer()
         currentIndex = index
         playedIndexes += index
@@ -154,37 +180,48 @@ class ProductPlayer(
         _durationMs.value = item.durationMs
 
         scope.launch {
-            val prepared = withContext(Dispatchers.IO) { prepareDataSource(item) }
-            if (!prepared) {
-                _preparing.value = false
+            val result = withContext(Dispatchers.IO) { prepareDataSource(item) }
+            // 只有最新一轮的准备结果可以提交；切歌/stop 后旧结果直接丢弃，
+            // 并释放其资源，防止泄漏一个没人引用的 MediaPlayer。
+            if (generation != prepareGeneration) {
+                result?.let { releasePrepared(it) }
                 return@launch
             }
+            if (result == null) {
+                _preparing.value = false
+                onTrackError()
+                return@launch
+            }
+            // 一次性提交：播放器、临时文件、时长。
+            player = result.player
+            tempFile = result.tempFile
+            _durationMs.value = result.durationMs
             _preparing.value = false
             if (autoPlay) {
-                val mp = player ?: return@launch
-                runCatching { mp.start() }
+                runCatching { result.player.start() }
                 _playing.value = true
                 startProgressLoop()
             }
         }
     }
 
-    /** 把成品 WAV 按当前速度处理成临时文件，返回是否成功 */
-    private fun prepareDataSource(item: FinishedAudio): Boolean {
+    /**
+     * 把成品 WAV 按当前速度处理成临时文件。
+     * 只负责准备、不改动任何共享状态或 StateFlow，返回产物由调用方按代次决定是否提交。
+     */
+    private fun prepareDataSource(item: FinishedAudio): PreparedTrack? {
         val file = products.fileOf(item)
-        if (!file.exists()) return false
+        if (!file.exists()) return null
         return try {
             val bytes = file.readBytes()
-            val pcm = AudioMixer.wavToPcm(bytes) ?: return false
+            val pcm = AudioMixer.wavToPcm(bytes) ?: return null
             val out = if (_speed.value in 0.98f..1.02f) {
                 pcm
             } else {
                 AudioMixer.timeStretch(pcm, _speed.value)
             }
-            tempFile?.let { runCatching { it.delete() } }
-            val tmp = File(context.cacheDir, "product_play_${System.currentTimeMillis()}.wav")
+            val tmp = File(context.cacheDir, "product_play_${System.currentTimeMillis()}_${item.id}.wav")
             FileOutputStream(tmp).use { it.write(AudioMixer.toWav(out)) }
-            tempFile = tmp
 
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
@@ -198,12 +235,19 @@ class ProductPlayer(
                 setDataSource(tmp.absolutePath)
                 prepare() // 后台线程调用，安全
             }
-            player = mp
-            _durationMs.value = (out.size / AudioMixer.TARGET_RATE * 1000L)
-            true
+            PreparedTrack(mp, tmp, out.size.toLong() * 1000L / AudioMixer.TARGET_RATE)
         } catch (e: Exception) {
-            false
+            null
         }
+    }
+
+    /** 释放一份未被提交的准备产物。 */
+    private fun releasePrepared(prepared: PreparedTrack) {
+        runCatching {
+            if (prepared.player.isPlaying) prepared.player.stop()
+            prepared.player.release()
+        }
+        runCatching { prepared.tempFile.delete() }
     }
 
     private fun onTrackComplete() {
@@ -289,19 +333,31 @@ class ProductPlayer(
             }
         }
         player = null
+        // 播放器与临时文件是成对产物，播放器释放时旧临时文件也必须删，
+        // 否则连续切歌会在 cacheDir 留下一串 product_play_*.wav。
+        tempFile?.let { runCatching { it.delete() } }
+        tempFile = null
     }
 
     fun stop() {
+        // 让在途 prepare 失效：其回调发现代次不匹配会自行释放资源，不污染状态。
+        prepareGeneration++
         releasePlayer()
-        tempFile?.let { runCatching { it.delete() } }
-        tempFile = null
         sleepJob?.cancel()
+        sleepJob = null
         _sleepRemaining.value = 0
         _playing.value = false
         _preparing.value = false
         _progress.value = 0f
+        _positionMs.value = 0L
         _current.value = null
         currentIndex = -1
+    }
+
+    /** 进程退出/宿主销毁时调用：取消全部协程并释放播放器。 */
+    fun release() {
+        stop()
+        scope.cancel()
     }
 
     fun hasQueue(): Boolean = queue.isNotEmpty()

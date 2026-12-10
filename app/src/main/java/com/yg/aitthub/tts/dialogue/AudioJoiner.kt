@@ -1,5 +1,7 @@
 package com.yg.aitthub.tts.dialogue
 
+import com.yg.aitthub.tts.core.TtsAudio
+
 /**
  * 音频拼接器。
  *
@@ -28,7 +30,7 @@ object AudioJoiner {
      * @return 成功返回 WAV 字节，失败时 Result.failure 携带原因
      */
     fun joinWithResult(
-        segments: List<com.yg.aitthub.tts.core.TtsAudio>,
+        segments: List<TtsAudio>,
         gapMs: Int = SILENCE_MS,
     ): Result<ByteArray> {
         if (segments.isEmpty()) return Result.failure(
@@ -92,7 +94,9 @@ object AudioJoiner {
             resample(pcm, rates[i], TARGET_RATE)
         }
 
-        val silence = ByteArray(TARGET_RATE * gapMs / 1000 * 2) // 16bit mono = 2 bytes/sample
+        // 边界：gapMs 为负会让 ByteArray(负数) 崩溃；夹紧到 0，最多取 30s 防止畸形入参爆内存。
+        val safeGapMs = gapMs.coerceIn(0, 30_000)
+        val silence = ByteArray(TARGET_RATE * safeGapMs / 1000 * 2) // 16bit mono = 2 bytes/sample
         val out = java.io.ByteArrayOutputStream()
         normalized.forEachIndexed { i, pcm ->
             out.write(pcm)
@@ -133,7 +137,8 @@ object AudioJoiner {
                 }
                 "data" -> {
                     dataStart = offset + 8
-                    dataLen = if (size > 0 && dataStart + size <= bytes.size) {
+                    // 边界：le32 读出的 size 是无符号值，可能落进负数区间；用 Long 比较避免溢出。
+                    dataLen = if (size > 0 && dataStart.toLong() + size <= bytes.size.toLong()) {
                         size
                     } else {
                         bytes.size - dataStart
@@ -142,11 +147,15 @@ object AudioJoiner {
                 }
             }
             if (size <= 0) break
-            offset += 8 + size + (size % 2)
+            // 边界：畸形 size 可能让 offset 溢出成负数导致越界读取，提前截断。
+            val next = offset.toLong() + 8L + size + (size and 1)
+            if (next > bytes.size.toLong() || next > Int.MAX_VALUE) break
+            offset = next.toInt()
         }
 
         if (dataStart < 0 || dataStart >= bytes.size) return null
-        val pcm = bytes.copyOfRange(dataStart, dataStart + dataLen)
+        val safeLen = dataLen.coerceAtLeast(0).coerceAtMost(bytes.size - dataStart)
+        val pcm = bytes.copyOfRange(dataStart, dataStart + safeLen)
         return pcm to (if (sampleRate in 8000..48000) sampleRate else TARGET_RATE)
     }
 
@@ -158,10 +167,11 @@ object AudioJoiner {
 
     /** 最近邻重采样，16bit 单声道 */
     private fun resample(pcm: ByteArray, fromRate: Int, toRate: Int): ByteArray {
-        if (fromRate == toRate) return pcm
+        if (fromRate == toRate || fromRate <= 0 || toRate <= 0) return pcm
         val inSamples = pcm.size / 2
         if (inSamples == 0) return pcm
-        val outSamples = (inSamples.toLong() * toRate / fromRate).toInt().coerceAtLeast(1)
+        val outSamples = (inSamples.toLong() * toRate / fromRate)
+            .coerceAtMost(Int.MAX_VALUE / 2L).toInt().coerceAtLeast(1)
         val out = ByteArray(outSamples * 2)
 
         for (i in 0 until outSamples) {

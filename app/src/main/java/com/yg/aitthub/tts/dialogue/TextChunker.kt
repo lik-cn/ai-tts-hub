@@ -43,7 +43,8 @@ object TextChunker {
         return chunks.mapIndexed { i, s -> Chunk(i, s, i == chunks.lastIndex) }
     }
 
-    private fun findCutPoint(window: String): Int {        val para = window.lastIndexOf("\n\n")
+    private fun findCutPoint(window: String): Int {
+        val para = window.lastIndexOf("\n\n")
         if (para > window.length * 0.5) return para + 2
 
         val line = window.lastIndexOf('\n')
@@ -68,8 +69,7 @@ object TextChunker {
     /** 音效标记：[音效:雷声] / [音效:飓风/提前] */
     private val soundTagRegex = Regex("""\[音效[:：]\s*([^\]]+)\]""")
 
-    
-/**
+    /**
      * 说话引导语：「老陈说：」「他问：」「林昭答道，」这类。
      *
      * 为什么不念它：引导语的作用是标记谁在说话，而配音里说话人已经由
@@ -95,7 +95,7 @@ object TextChunker {
             .replace(leadInCommaRegex, "")
     }
 
-/**
+    /**
      * 解析脚本。
      *
      * @param raw AI 返回的脚本文本

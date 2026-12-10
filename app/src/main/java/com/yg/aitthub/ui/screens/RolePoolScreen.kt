@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,11 +44,13 @@ import androidx.navigation.NavController
 import com.yg.aitthub.data.model.PoolRole
 import com.yg.aitthub.data.model.RolePool
 import com.yg.aitthub.data.model.VoiceRecord
+import com.yg.aitthub.ui.components.AppScreenContentPadding
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
+import com.yg.aitthub.ui.components.filterVoices
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.GlowViolet
 import kotlinx.coroutines.launch
@@ -78,7 +79,7 @@ fun RolePoolScreen(nav: NavController) {
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 108.dp),
+            contentPadding = AppScreenContentPadding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -251,6 +252,7 @@ private fun PoolEditorDialog(
     var roles by remember { mutableStateOf(pool.roles) }
 
     AlertDialog(
+        shape = MaterialTheme.shapes.large,
         onDismissRequest = onDismiss,
         title = { Text("编辑角色池") },
         text = {
@@ -379,21 +381,17 @@ private fun RoleEditorRow(
                 textStyle = MaterialTheme.typography.bodySmall,
                 leadingIcon = {
                     Icon(
-                        androidx.compose.material.icons.Icons.Filled.Search, null,
+                        Icons.Filled.Search, null,
                         Modifier.size(16.dp),
                     )
                 },
             )
+            val matches = filterVoices(voices, search)
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(vertical = 4.dp),
             ) {
-                val matches = voices.filter { v ->
-                    search.isBlank() || v.name.contains(search, true) ||
-                            v.voiceId.contains(search, true) ||
-                            v.tags.any { it.contains(search, true) }
-                }
                 matches.take(60).forEach { v ->
                     androidx.compose.material3.FilterChip(
                         selected = v.configId == role.configId && v.voiceId == role.voiceId,
@@ -406,12 +404,7 @@ private fun RoleEditorRow(
                     )
                 }
             }
-            val matchesSize = voices.filter { v ->
-                search.isBlank() || v.name.contains(search, true) ||
-                        v.voiceId.contains(search, true) ||
-                        v.tags.any { it.contains(search, true) }
-            }.size
-            if (matchesSize > 60) {
+            if (matches.size > 60) {
                 Text(
                     "仅显示前 60 个，输入关键词缩小范围",
                     style = MaterialTheme.typography.bodySmall,
@@ -426,6 +419,7 @@ private fun RoleEditorRow(
 private fun CreatePoolDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
+        shape = MaterialTheme.shapes.large,
         onDismissRequest = onDismiss,
         title = { Text("新建角色池") },
         text = {

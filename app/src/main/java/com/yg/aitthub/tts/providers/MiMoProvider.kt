@@ -5,6 +5,7 @@ import com.yg.aitthub.tts.core.Emotion
 import com.yg.aitthub.tts.core.Http
 import com.yg.aitthub.tts.core.ProviderCapabilities
 import com.yg.aitthub.tts.core.ProviderContext
+import com.yg.aitthub.tts.core.ProviderSupport
 import com.yg.aitthub.tts.core.TtsAudio
 import com.yg.aitthub.tts.core.TtsError
 import com.yg.aitthub.tts.core.TtsParams
@@ -12,10 +13,8 @@ import com.yg.aitthub.tts.core.TtsProvider
 import com.yg.aitthub.tts.core.Voice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -79,8 +78,7 @@ class MiMoProvider : TtsProvider {
         params: TtsParams,
         onProgress: ((Float) -> Unit)?,
     ): TtsAudio = withContext(Dispatchers.IO) {
-        if (text.isBlank()) throw TtsError.BadRequest("待合成文本为空")
-        if (params.voiceId.isBlank()) throw TtsError.BadRequest("未选择音色")
+        ProviderSupport.validateSynthesizeInput(text, params.voiceId)
 
         val format = params.extras["audio.format"]?.takeIf { it.isNotBlank() } ?: "mp3"
         val stream = params.extras["stream"]?.toBooleanStrictOrNull() ?: false
@@ -116,8 +114,8 @@ class MiMoProvider : TtsProvider {
             .post(Http.jsonBody(body.toString()))
             .header("Content-Type", "application/json")
             .header("api-key", ctx.apiKey)
-            .header("Authorization", "Bearer ${ctx.apiKey}")
-        ctx.extraHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
+            .header("Authorization", ProviderSupport.bearer(ctx.apiKey))
+        ProviderSupport.applyExtraHeaders(reqBuilder, ctx)
 
         val resp = Http.execute(reqBuilder.build())
         val json = runCatching { Http.json.parseToJsonElement(resp.bytes.toString(Charsets.UTF_8)) }
@@ -134,7 +132,7 @@ class MiMoProvider : TtsProvider {
         if (bytes.isEmpty()) throw TtsError.Parse("返回音频为空")
 
         onProgress?.invoke(1f)
-        TtsAudio(bytes, mimeFor(format))
+        TtsAudio(bytes, ProviderSupport.mimeTypeFor(format, pcm16AsPcm = true))
     }
 
     private fun buildInstruction(params: TtsParams): String? {
@@ -150,23 +148,10 @@ class MiMoProvider : TtsProvider {
         return parts.takeIf { it.isNotEmpty() }?.joinToString("，")
     }
 
-    private fun mimeFor(format: String) = when (format.lowercase()) {
-        "wav" -> "audio/wav"
-        "mp3" -> "audio/mpeg"
-        "pcm", "pcm16" -> "audio/pcm"
-        else -> "audio/mpeg"
-    }
-
-    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult {
-        val start = System.currentTimeMillis()
-        return try {
+    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult =
+        ProviderSupport.testConnection {
             // 用最短文本真实合成一次，才能验证 key + model + 音色全链路
             synthesize(ctx, "测试", TtsParams(voiceId = "mimo_default"), null)
-            ConnectionTestResult(true, "连接正常", System.currentTimeMillis() - start)
-        } catch (e: TtsError) {
-            ConnectionTestResult(false, e.message ?: "未知错误", System.currentTimeMillis() - start)
-        } catch (e: Exception) {
-            ConnectionTestResult(false, e.message ?: "未知错误", System.currentTimeMillis() - start)
+            "连接正常"
         }
-    }
 }

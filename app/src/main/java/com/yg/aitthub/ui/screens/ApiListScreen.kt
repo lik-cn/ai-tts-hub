@@ -4,11 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,12 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,26 +26,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.tts.ProviderRegistry
+import com.yg.aitthub.ui.components.AppScreenScaffold
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassRow
-import com.yg.aitthub.ui.components.GlowBackground
+import com.yg.aitthub.ui.components.LiquidBackdrop
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
-import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowBlue
+import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowViolet
 import com.yg.aitthub.ui.theme.MonoStyle
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ApiListScreen(nav: NavController) {
     val vm = rememberMainViewModel()
@@ -59,165 +56,152 @@ fun ApiListScreen(nav: NavController) {
 
     var showPicker by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize()) {
-        GlowBackground()
+    AppScreenScaffold(
+        title = "API 管理",
+        subtitle = "${st.configs.size} 个配置",
+        onBack = { nav.popBackStack() },
+        actions = {
+            GhostPill(text = "添加", onClick = { showPicker = true })
+        },
+    ) { pad ->
+        Box(Modifier.fillMaxSize()) {
+            LiquidBackdrop()
 
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                StaggerIn(0) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { nav.popBackStack() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("API 管理", style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                "${st.configs.size} 个配置",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        GhostPill(text = "添加", onClick = { showPicker = true })
-                    }
-                }
-            }
-
-            if (st.configs.isEmpty()) {
-                item {
-                    StaggerIn(1) {
-                        GlassPanel(padding = 28, corner = 24) {
-                            Text(
-                                "还没有 API 配置",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "点击右上角「添加」开始\n支持 MiMo / Fish / CosyVoice / OpenAI 兼容",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            } else {
-                items(st.configs, key = { it.id }) { cfg ->
-                    val provider = ProviderRegistry.byId(cfg.providerId)
-                    val isActive = st.active.configId == cfg.id
-                    val tr = testResult?.takeIf { it.first == cfg.id }?.second
-
-                    GlassPanel(
-                        onClick = { nav.navigate("api/edit?configId=${cfg.id}") },
-                        padding = 18,
-                        corner = 22,
-                        strong = isActive,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier
-                                    .size(36.dp)
-                                    .background(
-                                        providerColor(cfg.providerId).copy(alpha = 0.22f),
-                                        RoundedCornerShape(12.dp),
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = pad,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (st.configs.isEmpty()) {
+                    item(key = "empty") {
+                        StaggerIn(1) {
+                            GlassPanel(padding = 28, corner = 24) {
                                 Text(
-                                    (provider?.displayName ?: cfg.providerId).take(1),
+                                    "还没有 API 配置",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        cfg.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    if (isActive) {
-                                        Spacer(Modifier.width(6.dp))
-                                        Icon(
-                                            Icons.Filled.Check, null,
-                                            Modifier.size(13.dp),
-                                            tint = MaterialTheme.colorScheme.secondary,
-                                        )
-                                    }
-                                }
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    provider?.displayName ?: cfg.providerId,
+                                    "点击右上角「添加」开始\n支持 MiMo / Fish / CosyVoice / OpenAI 兼容",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (!isActive) {
-                                TextButton(onClick = { vm.activateConfig(cfg.id) }) {
-                                    Text("启用", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                } else {
+                    items(st.configs, key = { it.id }) { cfg ->
+                        val provider = ProviderRegistry.byId(cfg.providerId)
+                        val isActive = st.active.configId == cfg.id
+                        val tr = testResult?.takeIf { it.first == cfg.id }?.second
+
+                        GlassPanel(
+                            onClick = { nav.navigate("api/edit?configId=${cfg.id}") },
+                            padding = 18,
+                            corner = 22,
+                            strong = isActive,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier
+                                        .size(36.dp)
+                                        .background(
+                                            providerColor(cfg.providerId).copy(alpha = 0.22f),
+                                            RoundedCornerShape(12.dp),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        (provider?.displayName ?: cfg.providerId).take(1),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            cfg.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        if (isActive) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Icon(
+                                                Icons.Filled.Check, null,
+                                                Modifier.size(13.dp),
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        provider?.displayName ?: cfg.providerId,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (!isActive) {
+                                    TextButton(onClick = { vm.activateConfig(cfg.id) }) {
+                                        Text("启用", style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
                             }
-                        }
 
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            cfg.baseUrl,
-                            style = MonoStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            "模型 ${cfg.model}",
-                            style = MonoStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                cfg.baseUrl,
+                                style = MonoStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                "模型 ${cfg.model}",
+                                style = MonoStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
 
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            GhostPill(
-                                text = "测试",
-                                height = 36,
-                                enabled = !busy,
-                                onClick = { vm.testConfig(cfg) },
-                            )
-                            GhostPill(
-                                text = "拉音色",
-                                height = 36,
-                                onClick = { vm.refreshVoices(cfg) },
-                            )
-                            Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { vm.deleteConfig(cfg.id) }) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                GhostPill(
+                                    text = "测试",
+                                    height = 36,
+                                    enabled = !busy,
+                                    onClick = { vm.testConfig(cfg) },
+                                )
+                                GhostPill(
+                                    text = "拉音色",
+                                    height = 36,
+                                    onClick = { vm.refreshVoices(cfg) },
+                                )
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { vm.deleteConfig(cfg.id) }) {
+                                    Text(
+                                        "删除",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+
+                            if (tr != null) {
+                                Spacer(Modifier.height(8.dp))
                                 Text(
-                                    "删除",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.error,
+                                    tr.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (tr.ok) MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.error,
                                 )
                             }
                         }
-
-                        if (tr != null) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                tr.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (tr.ok) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.error,
-                            )
-                        }
                     }
                 }
-            }
 
-            item { Spacer(Modifier.height(20.dp)) }
+                item(key = "tail") { Spacer(Modifier.height(20.dp)) }
+            }
         }
     }
 
@@ -236,13 +220,13 @@ fun ApiListScreen(nav: NavController) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ProviderPickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    androidx.compose.material3.ModalBottomSheet(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = MaterialTheme.shapes.large,
     ) {
         Column(
             Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp),

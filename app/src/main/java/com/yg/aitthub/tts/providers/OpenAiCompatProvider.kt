@@ -5,6 +5,7 @@ import com.yg.aitthub.tts.core.Emotion
 import com.yg.aitthub.tts.core.Http
 import com.yg.aitthub.tts.core.ProviderCapabilities
 import com.yg.aitthub.tts.core.ProviderContext
+import com.yg.aitthub.tts.core.ProviderSupport
 import com.yg.aitthub.tts.core.TtsAudio
 import com.yg.aitthub.tts.core.TtsError
 import com.yg.aitthub.tts.core.TtsParams
@@ -78,7 +79,7 @@ class OpenAiCompatProvider : TtsProvider {
             val req = Request.Builder()
                 .url("${ctx.baseUrl.trimEnd('/')}/audio/voices")
                 .get()
-                .header("Authorization", "Bearer ${ctx.apiKey}")
+                .header("Authorization", ProviderSupport.bearer(ctx.apiKey))
                 .build()
             val root = Http.executeJson(req)
             val arr = root.jsonObject["data"]?.jsonArray ?: root.jsonObject["voices"]?.jsonArray ?: return@runCatching emptyList<Voice>()
@@ -106,8 +107,7 @@ class OpenAiCompatProvider : TtsProvider {
         params: TtsParams,
         onProgress: ((Float) -> Unit)?,
     ): TtsAudio = withContext(Dispatchers.IO) {
-        if (text.isBlank()) throw TtsError.BadRequest("待合成文本为空")
-        if (params.voiceId.isBlank()) throw TtsError.BadRequest("未选择音色")
+        ProviderSupport.validateSynthesizeInput(text, params.voiceId)
 
         val format = params.extras["response_format"]?.takeIf { it.isNotBlank() } ?: "mp3"
 
@@ -127,9 +127,9 @@ class OpenAiCompatProvider : TtsProvider {
         val reqBuilder = Request.Builder()
             .url("${ctx.baseUrl.trimEnd('/')}/audio/speech")
             .post(Http.jsonBody(body.toString()))
-            .header("Authorization", "Bearer ${ctx.apiKey}")
+            .header("Authorization", ProviderSupport.bearer(ctx.apiKey))
             .header("Content-Type", "application/json")
-        ctx.extraHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
+        ProviderSupport.applyExtraHeaders(reqBuilder, ctx)
 
         val resp = Http.execute(reqBuilder.build())
         if (resp.bytes.isEmpty()) throw TtsError.Parse("返回音频为空")
@@ -145,14 +145,18 @@ class OpenAiCompatProvider : TtsProvider {
                 val bytes = runCatching { java.util.Base64.getDecoder().decode(b64) }.getOrNull()
                 if (bytes != null && bytes.isNotEmpty()) {
                     onProgress?.invoke(1f)
-                    return@withContext TtsAudio(bytes, mimeFor(format))
+                    return@withContext TtsAudio(bytes, ProviderSupport.mimeTypeFor(format, "opus", "aac", "flac"))
                 }
             }
             throw TtsError.Parse("服务返回 JSON 而非音频：${t.take(300)}")
         }
 
         onProgress?.invoke(1f)
-        TtsAudio(resp.bytes, ct.takeIf { it.startsWith("audio/") } ?: mimeFor(format))
+        TtsAudio(
+            resp.bytes,
+            ct.takeIf { it.startsWith("audio/") }
+                ?: ProviderSupport.mimeTypeFor(format, "opus", "aac", "flac"),
+        )
     }
 
     private fun buildInstruction(params: TtsParams): String? {
@@ -176,24 +180,9 @@ class OpenAiCompatProvider : TtsProvider {
         return parts.takeIf { it.isNotEmpty() }?.joinToString(". ")
     }
 
-    private fun mimeFor(format: String) = when (format.lowercase()) {
-        "wav" -> "audio/wav"
-        "opus" -> "audio/opus"
-        "aac" -> "audio/aac"
-        "flac" -> "audio/flac"
-        "pcm" -> "audio/pcm"
-        else -> "audio/mpeg"
-    }
-
-    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult {
-        val start = System.currentTimeMillis()
-        return try {
+    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult =
+        ProviderSupport.testConnection {
             synthesize(ctx, "测试", TtsParams(voiceId = "alloy"), null)
-            ConnectionTestResult(true, "连接正常", System.currentTimeMillis() - start)
-        } catch (e: TtsError) {
-            ConnectionTestResult(false, e.message ?: "未知错误", System.currentTimeMillis() - start)
-        } catch (e: Exception) {
-            ConnectionTestResult(false, e.message ?: "未知错误", System.currentTimeMillis() - start)
+            "连接正常"
         }
-    }
 }

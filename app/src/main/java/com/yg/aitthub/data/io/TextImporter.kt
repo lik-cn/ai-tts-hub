@@ -4,8 +4,7 @@ import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.nio.ByteBuffer
 
 /**
  * 文本文件导入。
@@ -50,7 +49,7 @@ object TextImporter {
         }
         return try {
             val decoder = Charsets.UTF_8.newDecoder()
-            decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString() to "UTF-8"
+            decoder.decode(ByteBuffer.wrap(bytes)).toString() to "UTF-8"
         } catch (e: Exception) {
             try {
                 String(bytes, charset("GBK")) to "GBK"

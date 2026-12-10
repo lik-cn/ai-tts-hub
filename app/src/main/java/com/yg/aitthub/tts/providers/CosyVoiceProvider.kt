@@ -1,9 +1,11 @@
 package com.yg.aitthub.tts.providers
 
 import com.yg.aitthub.tts.core.ConnectionTestResult
+import com.yg.aitthub.tts.core.Emotion
 import com.yg.aitthub.tts.core.Http
 import com.yg.aitthub.tts.core.ProviderCapabilities
 import com.yg.aitthub.tts.core.ProviderContext
+import com.yg.aitthub.tts.core.ProviderSupport
 import com.yg.aitthub.tts.core.TtsAudio
 import com.yg.aitthub.tts.core.TtsError
 import com.yg.aitthub.tts.core.TtsParams
@@ -44,12 +46,12 @@ class CosyVoiceProvider : TtsProvider {
     override val capabilities = ProviderCapabilities(
         voiceList = true,
         emotions = listOf(
-            com.yg.aitthub.tts.core.Emotion.NEUTRAL,
-            com.yg.aitthub.tts.core.Emotion.HAPPY,
-            com.yg.aitthub.tts.core.Emotion.SAD,
-            com.yg.aitthub.tts.core.Emotion.ANGRY,
-            com.yg.aitthub.tts.core.Emotion.GENTLE,
-            com.yg.aitthub.tts.core.Emotion.SERIOUS,
+            Emotion.NEUTRAL,
+            Emotion.HAPPY,
+            Emotion.SAD,
+            Emotion.ANGRY,
+            Emotion.GENTLE,
+            Emotion.SERIOUS,
         ),
         emotionIntensity = false,
         speed = true,     // input.rate 0.5..2.0
@@ -106,7 +108,7 @@ class CosyVoiceProvider : TtsProvider {
             val req = Request.Builder()
                 .url("${ctx.baseUrl.trimEnd('/')}/api/v1/services/audio/tts/customization")
                 .post(Http.jsonBody(body.toString()))
-                .header("Authorization", "Bearer ${ctx.apiKey}")
+                .header("Authorization", ProviderSupport.bearer(ctx.apiKey))
                 .header("Content-Type", "application/json")
                 .build()
             val root = Http.executeJson(req)
@@ -134,8 +136,7 @@ class CosyVoiceProvider : TtsProvider {
         params: TtsParams,
         onProgress: ((Float) -> Unit)?,
     ): TtsAudio = withContext(Dispatchers.IO) {
-        if (text.isBlank()) throw TtsError.BadRequest("待合成文本为空")
-        if (params.voiceId.isBlank()) throw TtsError.BadRequest("未选择音色")
+        ProviderSupport.validateSynthesizeInput(text, params.voiceId)
 
         val format = params.extras["format"]?.takeIf { it.isNotBlank() } ?: "mp3"
         val sampleRate = params.extras["sample_rate"]?.toIntOrNull() ?: 24000
@@ -168,9 +169,9 @@ class CosyVoiceProvider : TtsProvider {
         val reqBuilder = Request.Builder()
             .url("${ctx.baseUrl.trimEnd('/')}/api/v1/services/audio/tts/SpeechSynthesizer")
             .post(Http.jsonBody(body.toString()))
-            .header("Authorization", "Bearer ${ctx.apiKey}")
+            .header("Authorization", ProviderSupport.bearer(ctx.apiKey))
             .header("Content-Type", "application/json")
-        ctx.extraHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
+        ProviderSupport.applyExtraHeaders(reqBuilder, ctx)
 
         val resp = Http.execute(reqBuilder.build())
         val textResp = resp.bytes.toString(Charsets.UTF_8)
@@ -192,7 +193,7 @@ class CosyVoiceProvider : TtsProvider {
             val bytes = runCatching { java.util.Base64.getDecoder().decode(inline) }
                 .getOrElse { throw TtsError.Parse("音频 base64 解码失败") }
             onProgress?.invoke(1f)
-            return@withContext TtsAudio(bytes, mimeFor(format))
+            return@withContext TtsAudio(bytes, ProviderSupport.mimeTypeFor(format, "opus"))
         }
 
         // 非流式：拿 url 二次下载
@@ -204,7 +205,8 @@ class CosyVoiceProvider : TtsProvider {
         onProgress?.invoke(1f)
         TtsAudio(
             dlResp.bytes,
-            dlResp.contentType?.substringBefore(';')?.takeIf { it.startsWith("audio/") } ?: mimeFor(format),
+            dlResp.contentType?.substringBefore(';')?.takeIf { it.startsWith("audio/") }
+                ?: ProviderSupport.mimeTypeFor(format, "opus"),
         )
     }
 
@@ -213,12 +215,12 @@ class CosyVoiceProvider : TtsProvider {
         params.instructions?.takeIf { it.isNotBlank() }?.let { parts += it }
         params.emotion?.let { e ->
             val word = when (e) {
-                com.yg.aitthub.tts.core.Emotion.NEUTRAL -> "用自然平和的语气"
-                com.yg.aitthub.tts.core.Emotion.HAPPY -> "用开心愉悦的语气"
-                com.yg.aitthub.tts.core.Emotion.SAD -> "用悲伤低落的语气"
-                com.yg.aitthub.tts.core.Emotion.ANGRY -> "用愤怒的语气"
-                com.yg.aitthub.tts.core.Emotion.GENTLE -> "用温柔轻柔的语气"
-                com.yg.aitthub.tts.core.Emotion.SERIOUS -> "用严肃庄重的语气"
+                Emotion.NEUTRAL -> "用自然平和的语气"
+                Emotion.HAPPY -> "用开心愉悦的语气"
+                Emotion.SAD -> "用悲伤低落的语气"
+                Emotion.ANGRY -> "用愤怒的语气"
+                Emotion.GENTLE -> "用温柔轻柔的语气"
+                Emotion.SERIOUS -> "用严肃庄重的语气"
                 else -> null
             }
             if (word != null) parts += word
@@ -226,22 +228,9 @@ class CosyVoiceProvider : TtsProvider {
         return parts.takeIf { it.isNotEmpty() }?.joinToString("，")
     }
 
-    private fun mimeFor(format: String) = when (format.lowercase()) {
-        "wav" -> "audio/wav"
-        "pcm" -> "audio/pcm"
-        "opus" -> "audio/opus"
-        else -> "audio/mpeg"
-    }
-
-    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult {
-        val start = System.currentTimeMillis()
-        return try {
+    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult =
+        ProviderSupport.testConnection {
             synthesize(ctx, "测试", TtsParams(voiceId = "longanyang"), null)
-            ConnectionTestResult(true, "连接正常", System.currentTimeMillis() - start)
-        } catch (e: TtsError) {
-            ConnectionTestResult(false, e.message ?: "未知错误", System.currentTimeMillis() - start)
-        } catch (e: Exception) {
-            ConnectionTestResult(false, e.message ?: "未知错误", System.currentTimeMillis() - start)
+            "连接正常"
         }
-    }
 }

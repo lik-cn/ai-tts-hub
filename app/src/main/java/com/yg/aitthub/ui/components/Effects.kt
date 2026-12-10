@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yg.aitthub.ui.theme.LocalReduceMotion
+import com.yg.aitthub.ui.theme.Motion
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -45,7 +46,7 @@ fun SoundWave(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
+            animation = tween(Motion.WAVE_LOOP, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "t",
@@ -99,7 +100,7 @@ fun StatusDot(
         initialValue = 1f,
         targetValue = 0.38f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = LinearEasing),
+            animation = tween(Motion.DOT_LOOP, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "dotAlpha",

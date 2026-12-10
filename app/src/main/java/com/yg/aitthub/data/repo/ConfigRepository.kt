@@ -1,17 +1,32 @@
 package com.yg.aitthub.data.repo
 
 import android.content.Context
+import android.util.Log
+import com.yg.aitthub.data.model.ActiveSelection
 import com.yg.aitthub.data.model.ApiConfig
 import com.yg.aitthub.data.model.AppState
+import com.yg.aitthub.data.model.BgmConfig
+import com.yg.aitthub.data.model.BgmLibrary
+import com.yg.aitthub.data.model.FinishedAudio
+import com.yg.aitthub.data.model.LlmConfig
+import com.yg.aitthub.data.model.MusicTrack
+import com.yg.aitthub.data.model.ProductPlayerConfig
+import com.yg.aitthub.data.model.RolePool
 import com.yg.aitthub.data.model.ServerConfig
+import com.yg.aitthub.data.model.SoundEffect
 import com.yg.aitthub.data.model.VoiceRecord
 import com.yg.aitthub.data.model.VoiceSettings
 import com.yg.aitthub.data.secure.SecretStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -22,6 +37,12 @@ import java.io.File
  *
  * 用 JSON 而非 Room 的理由：配置量小（几十条），无需迁移框架，
  * 且天然支持导出/导入与本地服务进程内读取。
+ *
+ * 反序列化兼容契约（不可随意改动）：
+ * - [AppState] 与所有子模型的字段都必须带默认值，`version` 固定为 1；
+ * - [Json] 必须保持 `ignoreUnknownKeys = true`，旧版本多余字段被忽略、缺失字段走默认值；
+ * - 任何一方改动都可能让旧 state.json 整份解析失败，触发下面的「改名保留 + 空状态启动」，
+ *   表现为用户数据全部消失。改动模型前先确认旧 JSON 仍能解析。
  */
 class ConfigRepository(context: Context) {
 
@@ -43,7 +64,8 @@ class ConfigRepository(context: Context) {
      * 2000 条 × 每帧多次 × 每个可见列表项 = 滚动掉帧的主因。
      *
      * 这里在状态变化时重建索引（O(n) 一次），把查询降到 O(1)。
-     * 索引只在 persist 时重建，天然与状态同步，不存在失效问题。
+     * [applyState] 是 `_state.value` 的唯一写入口，写状态与重建索引在同一步完成，
+     * 因此索引天然与状态同步，不存在「改了状态但索引还是旧的」窗口。
      */
     @Volatile
     private var voiceIndex: Map<String, List<VoiceRecord>> = emptyMap()
@@ -70,21 +92,41 @@ class ConfigRepository(context: Context) {
         rebuildIndex(_state.value)
     }
 
+    /**
+     * 索引与版本号必须一起换。init 阶段单线程调用；
+     * 运行期的调用都从 [applyState] 进来（同一把锁），不会并发拆散。
+     */
     private fun rebuildIndex(s: AppState) {
-        indexVersion++
+        // 先写索引再 +版本号：Compose 把 indexVersion 当 remember key，
+        // 一旦读到新版本，后面的索引读必须已经可见，否则会拿到上一版的数据。
         voiceIndex = s.voices.groupBy { it.configId }
         voiceByKey = s.voices.associateBy { "${it.configId}\u0000${it.voiceId}" }
         settingsIndex = s.settings.associateBy { "${it.configId}\u0000${it.voiceId}" }
+        indexVersion++
+    }
+
+    /**
+     * 状态唯一写入口：内存态与索引必须同一步更新。
+     * 任何绕过这里直接写 `_state.value` 的代码都会造成索引短暂失配。
+     */
+    @Synchronized
+    private fun applyState(newState: AppState) {
+        _state.value = newState
+        rebuildIndex(newState)
     }
 
     /** 落盘串行闸门 */
-    private val persistMutex = kotlinx.coroutines.sync.Mutex()
+    private val persistMutex = Mutex()
 
     /** 语速这类高频改动的防抖任务 */
-    private var debounceJob: kotlinx.coroutines.Job? = null
-    private val ioScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
-    )
+    private var debounceJob: Job? = null
+
+    /**
+     * 防抖与落盘共用的 IO 作用域。
+     * 仓库是 App 组合根的进程级单例，生命周期 = 进程，故无需 release()：
+     * 与播放器那类可销毁组件不同，这里 cancel() 反而会丢掉待落盘的语速改动。
+     */
+    private val ioScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private fun load(): AppState {
         if (!file.exists()) return AppState()
@@ -93,10 +135,11 @@ class ConfigRepository(context: Context) {
             // 旧版本音效条目没有 uri，过滤掉避免显示无效项
             loaded.copy(soundEffects = loaded.soundEffects.filter { it.uri.isNotBlank() })
         }.getOrElse { e ->
-            // 不再静默用空状态覆盖：把损坏文件改名保留，从空状态启动但不写回损坏数据
-            android.util.Log.e("ConfigRepository", "状态文件解析失败，保留原文件", e)
+            // 不再静默用空状态覆盖：把损坏文件改名保留，从空状态启动但不写回损坏数据。
+            // 改名而非删除，是反序列化失败时保住用户数据的最后一道防线。
+            Log.e("ConfigRepository", "状态文件解析失败，保留原文件", e)
             runCatching {
-                file.renameTo(java.io.File(file.parentFile, "state.corrupt.${System.currentTimeMillis()}"))
+                file.renameTo(File(file.parentFile, "state.corrupt.${System.currentTimeMillis()}"))
             }
             AppState()
         }
@@ -106,18 +149,19 @@ class ConfigRepository(context: Context) {
         // 串行化：滑块拖动会高频调用，多个协程同时写 state.json.tmp 会互相踩，
         // rename 之后另一个协程写入就抛 FileNotFoundException 直接闪退。
         persistMutex.withLock {
-            _state.value = newState
-            rebuildIndex(newState)
+            applyState(newState)
+            // 用锁内已提交的状态序列化：锁外读的 newState 可能已被更晚的操作覆盖。
+            val committed = _state.value
             // 写盘失败也不能让进程崩：内存态已经更新，下次改动会再写一次
             runCatching {
                 val tmp = File(file.parentFile, "state.json.tmp")
-                tmp.writeText(compactJson.encodeToString(AppState.serializer(), newState))
+                tmp.writeText(compactJson.encodeToString(AppState.serializer(), committed))
                 if (!tmp.renameTo(file)) {
                     file.writeText(tmp.readText())
                     tmp.delete()
                 }
             }.onFailure {
-                android.util.Log.e("ConfigRepository", "状态落盘失败", it)
+                Log.e("ConfigRepository", "状态落盘失败", it)
             }
         }
     }
@@ -125,16 +169,22 @@ class ConfigRepository(context: Context) {
     /**
      * 只改全局语速：内存里立刻生效（合成/试听马上读到），
      * 落盘做 400ms 防抖，避免拖动滑块每帧写一次磁盘。
+     *
+     * 这里必须走 [applyState] 而不是直接赋值：否则状态已经变了、索引却还停在旧版本，
+     * 直到 400ms 后 persist 才补建，期间页面拿到的 remember key 与音色列表不配套。
      */
     fun setGlobalSpeed(configId: String, value: Float) {
         val cur = _state.value
         val configs = cur.configs.map {
             if (it.id == configId) it.copy(globalSpeed = value) else it
         }
-        _state.value = cur.copy(configs = configs)
+        if (configs == cur.configs) return
+        applyState(cur.copy(configs = configs))
         debounceJob?.cancel()
         debounceJob = ioScope.launch {
-            kotlinx.coroutines.delay(400)
+            delay(400)
+            // 取执行时刻的最新状态，而不是入队时的快照：
+            // 400ms 内发生的其他改动不能被旧快照覆盖掉。
             persist(_state.value)
         }
     }
@@ -158,7 +208,7 @@ class ConfigRepository(context: Context) {
                 configs = cur.configs.filterNot { it.id == id },
                 voices = cur.voices.filterNot { it.configId == id },
                 settings = cur.settings.filterNot { it.configId == id },
-                active = if (cur.active.configId == id) com.yg.aitthub.data.model.ActiveSelection() else cur.active,
+                active = if (cur.active.configId == id) ActiveSelection() else cur.active,
             )
         )
     }
@@ -217,7 +267,7 @@ class ConfigRepository(context: Context) {
     // ---------- 当前选择 ----------
 
     suspend fun setActive(configId: String?, voiceId: String?) {
-        persist(_state.value.copy(active = com.yg.aitthub.data.model.ActiveSelection(configId, voiceId)))
+        persist(_state.value.copy(active = ActiveSelection(configId, voiceId)))
     }
 
     // ---------- 服务配置 ----------
@@ -228,7 +278,7 @@ class ConfigRepository(context: Context) {
 
     // ---------- AI 改写服务 ----------
 
-    suspend fun saveLlmConfig(cfg: com.yg.aitthub.data.model.LlmConfig, apiKey: String?) {
+    suspend fun saveLlmConfig(cfg: LlmConfig, apiKey: String?) {
         if (apiKey != null) secrets.putApiKey(LLM_KEY_ID, apiKey)
         persist(_state.value.copy(llm = cfg))
     }
@@ -237,7 +287,7 @@ class ConfigRepository(context: Context) {
 
     // ---------- 背景音乐（含曲库） ----------
 
-    suspend fun addTracks(tracks: List<com.yg.aitthub.data.model.MusicTrack>) {
+    suspend fun addTracks(tracks: List<MusicTrack>) {
         val cur = _state.value
         // 按 uri 去重
         val existing = cur.bgm.tracks.map { it.uri }.toSet()
@@ -261,15 +311,15 @@ class ConfigRepository(context: Context) {
         persist(_state.value.copy(bgm = _state.value.bgm.copy(tracks = emptyList())))
     }
 
-    suspend fun saveBgm(cfg: com.yg.aitthub.data.model.BgmConfig) {
+    suspend fun saveBgm(cfg: BgmConfig) {
         persist(_state.value.copy(bgm = _state.value.bgm.copy(config = cfg)))
     }
 
-    fun bgmSnapshot(): com.yg.aitthub.data.model.BgmLibrary = _state.value.bgm
+    fun bgmSnapshot(): BgmLibrary = _state.value.bgm
 
     // ---------- 角色池 ----------
 
-    suspend fun saveRolePool(pool: com.yg.aitthub.data.model.RolePool) {
+    suspend fun saveRolePool(pool: RolePool) {
         val cur = _state.value
         val exists = cur.rolePools.any { it.id == pool.id }
         val list = if (exists) cur.rolePools.map { if (it.id == pool.id) pool else it }
@@ -292,17 +342,17 @@ class ConfigRepository(context: Context) {
 
     // ---------- 音效库 ----------
 
-    suspend fun replaceSoundEffects(list: List<com.yg.aitthub.data.model.SoundEffect>) {
+    suspend fun replaceSoundEffects(list: List<SoundEffect>) {
         persist(_state.value.copy(soundEffects = list))
     }
 
-    suspend fun addSoundEffect(effect: com.yg.aitthub.data.model.SoundEffect) {
+    suspend fun addSoundEffect(effect: SoundEffect) {
         val cur = _state.value
         if (cur.soundEffects.any { it.uri == effect.uri }) return
         persist(cur.copy(soundEffects = cur.soundEffects + effect))
     }
 
-    suspend fun updateSoundEffect(effect: com.yg.aitthub.data.model.SoundEffect) {
+    suspend fun updateSoundEffect(effect: SoundEffect) {
         persist(_state.value.copy(
             soundEffects = _state.value.soundEffects.map { if (it.id == effect.id) effect else it }
         ))
@@ -314,7 +364,7 @@ class ConfigRepository(context: Context) {
 
     // ---------- 成品音频 ----------
 
-    suspend fun addProduct(p: com.yg.aitthub.data.model.FinishedAudio) {
+    suspend fun addProduct(p: FinishedAudio) {
         persist(_state.value.copy(products = listOf(p) + _state.value.products))
     }
 
@@ -330,7 +380,7 @@ class ConfigRepository(context: Context) {
         persist(_state.value.copy(products = emptyList()))
     }
 
-    suspend fun saveProductPlayer(cfg: com.yg.aitthub.data.model.ProductPlayerConfig) {
+    suspend fun saveProductPlayer(cfg: ProductPlayerConfig) {
         persist(_state.value.copy(productPlayer = cfg))
     }
 
@@ -354,6 +404,9 @@ class ConfigRepository(context: Context) {
 
     suspend fun importJson(text: String): Result<Unit> = runCatching {
         val parsed = json.decodeFromString(AppState.serializer(), text)
+        // 导入会整体替换状态；先撤掉待触发的语速防抖，避免旧快照在 400ms 后回写。
+        debounceJob?.cancel()
+        debounceJob = null
         persist(parsed)
     }
 

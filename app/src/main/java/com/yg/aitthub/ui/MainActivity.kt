@@ -171,13 +171,18 @@ fun AppRoot() {
             AnimatedVisibility(
                 visible = showBar,
                 enter = if (reduce) {
-                    fadeIn(tween(160))
+                    fadeIn(tween(Motion.FADE - 20))
                 } else {
-                    fadeIn(tween(260, easing = Motion.EaseOut)) +
-                            slideInVertically(tween(260, easing = Motion.EaseOut)) { it / 3 }
+                    fadeIn(tween(Motion.PAGE_ENTER - 60, easing = Motion.EaseOut)) +
+                            slideInVertically(tween(Motion.PAGE_ENTER - 60, easing = Motion.EaseOut)) { it / 3 }
                 },
-                exit = fadeOut(tween(140)) +
-                        slideOutVertically(tween(140)) { it / 4 },
+                // 退出同样尊重减弱动效：只淡出，不把底栏滑走（避免前庭不适）
+                exit = if (reduce) {
+                    fadeOut(tween(Motion.FADE_OUT))
+                } else {
+                    fadeOut(tween(Motion.FADE_OUT + 20)) +
+                            slideOutVertically(tween(Motion.FADE_OUT + 20)) { it / 4 }
+                },
             ) {
                 LiquidTabBar(
                     tabs = tabs,
@@ -192,10 +197,13 @@ fun AppRoot() {
             navController = nav,
             startDestination = "home",
             modifier = Modifier.padding(padding),
-            // 转场用 ease-out：进入时立刻可见，退出时快速让位
+            // 转场用 ease-out：进入时立刻可见，退出时快速让位。
+            // 减弱动效时去掉页面级位移，只留淡入淡出 —— 大表面平移最容易引起前庭反应。
             enterTransition = {
-                fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) +
-                        slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 22 }
+                val fade = fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut))
+                if (reduce) fade else {
+                    fade + slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 22 }
+                }
             },
             exitTransition = {
                 fadeOut(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut))
@@ -204,8 +212,10 @@ fun AppRoot() {
                 fadeIn(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut))
             },
             popExitTransition = {
-                fadeOut(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut)) +
-                        slideOutVertically(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut)) { it / 22 }
+                val fade = fadeOut(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut))
+                if (reduce) fade else {
+                    fade + slideOutVertically(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut)) { it / 22 }
+                }
             },
         ) {
             composable("home") { HomeScreen(nav) }
@@ -342,13 +352,17 @@ private fun TabButton(
         AnimatedVisibility(
             visible = selected,
             enter = if (reduceMotion) {
-                fadeIn(tween(140))
+                fadeIn(tween(Motion.FADE_OUT + 20))
             } else {
-                fadeIn(tween(200, easing = Motion.EaseOut)) +
-                        scaleIn(tween(200, easing = Motion.EaseOut), initialScale = 0.9f)
+                fadeIn(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut)) +
+                        scaleIn(tween(Motion.PAGE_EXIT, easing = Motion.EaseOut), initialScale = 0.9f)
             },
-            exit = fadeOut(tween(100)) +
-                    scaleOut(tween(100), targetScale = 0.9f),
+            exit = if (reduceMotion) {
+                fadeOut(tween(Motion.FADE_OUT))
+            } else {
+                fadeOut(tween(Motion.FEEDBACK)) +
+                        scaleOut(tween(Motion.FEEDBACK), targetScale = 0.9f)
+            },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.width(6.dp))

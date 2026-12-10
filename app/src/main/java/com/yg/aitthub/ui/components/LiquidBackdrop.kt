@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.unit.dp
 import com.yg.aitthub.ui.theme.InnerGlow
 import com.yg.aitthub.ui.theme.LightField
+import com.yg.aitthub.ui.theme.LocalReduceMotion
 import com.yg.aitthub.ui.theme.Motion
 import com.yg.aitthub.ui.theme.SpecularBottom
 import com.yg.aitthub.ui.theme.SpecularTop
@@ -48,6 +49,9 @@ fun LiquidBackdrop(
     animate: Boolean = true,
     intensity: Float = 1f,
 ) {
+    // 全屏光场每帧重绘三枚径向渐变，是全屏 paint 负载。
+    // 用户要求减弱动效时，连相位都不推进：停止重绘，而不是只把位移归零。
+    val reduce = LocalReduceMotion.current
     val transition = rememberInfiniteTransition(label = "drift")
     val t by transition.animateFloat(
         initialValue = 0f,
@@ -58,7 +62,7 @@ fun LiquidBackdrop(
         ),
         label = "phase",
     )
-    val phase = if (animate) t else 0.35f
+    val phase = if (animate && !reduce) t else 0.35f
 
     // 深色模式必须换一套底：浅色底会让深色玻璃上的白字失去对比
     val dark = androidx.compose.foundation.isSystemInDarkTheme()

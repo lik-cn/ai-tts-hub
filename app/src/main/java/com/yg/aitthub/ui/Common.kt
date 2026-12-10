@@ -51,7 +51,12 @@ fun MessageHost(vm: MainViewModel, snackbar: SnackbarHostState) {
     }
 }
 
-/** 空状态占位。 */
+/**
+ * 空状态占位。
+ *
+ * HIG：空态应说明「为什么空」并给出下一步；调用方可通过 hint 提供可操作提示。
+ * 默认值保持 null 不变，避免改变既有页面的可见文案。
+ */
 @Composable
 fun EmptyState(text: String, hint: String? = null) {
     Column(

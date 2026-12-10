@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,58 +33,61 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.yg.aitthub.ui.navigateTab
 import com.yg.aitthub.tts.ProviderRegistry
+import com.yg.aitthub.ui.components.AppScreenContentPadding
 import com.yg.aitthub.ui.components.BrandMark
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassRow
 import com.yg.aitthub.ui.components.GlassSection
+import com.yg.aitthub.ui.components.LiquidBackdrop
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.components.StatusDot
+import com.yg.aitthub.ui.navigateTab
+import com.yg.aitthub.ui.rememberActiveContext
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.DisplayStyle
-import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowBlue
+import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowViolet
 import com.yg.aitthub.ui.theme.MonoStyle
+import com.yg.aitthub.ui.theme.Success
 
 /**
  * 首页。
  *
  * 布局参照图：顶部品牌标记 + 大标题，下面是浮起的玻璃面板，
  * 面板里分组放功能入口。背景是暖米色 + 柔光。
+ *
+ * 首页是导航起点、没有返回箭头，因此不用 [AppScreenScaffold]：
+ * 内容 padding 直接取 t2 提供的标准令牌 [AppScreenContentPadding]，
+ * 与二级页保持同一套 16/20/108 留白，又不会凭空多出一个返回按钮。
  */
 @Composable
 fun HomeScreen(nav: NavController) {
     val vm = rememberMainViewModel()
     val st by vm.state.collectAsStateWithLifecycle()
 
-    val activeCtx = com.yg.aitthub.ui.rememberActiveContext()
+    val activeCtx = rememberActiveContext()
     val config = activeCtx.config
     val voice = activeCtx.voice
     val ready = activeCtx.ready
 
     Box(Modifier.fillMaxSize()) {
         // 背景光场：Liquid Glass 的玻璃需要背后有可折射的东西
-        com.yg.aitthub.ui.components.LiquidBackdrop()
+        LiquidBackdrop()
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 18.dp,
-                end = 18.dp,
-                top = 18.dp,
-                // 底栏是浮动胶囊，内容必须让开它，否则最后一项被盖住
-                bottom = 108.dp,
-            ),
+            contentPadding = AppScreenContentPadding,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // ---- 顶栏 ----
-            item {
+            item(key = "brand") {
                 StaggerIn(0) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -103,12 +105,12 @@ fun HomeScreen(nav: NavController) {
             }
 
             // ---- 状态面板 ----
-            item {
+            item(key = "status") {
                 StaggerIn(1) {
                     GlassPanel(padding = 22, corner = 28, strong = true) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             StatusDot(
-                                color = if (ready) com.yg.aitthub.ui.theme.Success
+                                color = if (ready) Success
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                 active = ready,
                                 size = 7.dp,
@@ -150,7 +152,7 @@ fun HomeScreen(nav: NavController) {
             }
 
             // ---- 主要功能 ----
-            item {
+            item(key = "features") {
                 StaggerIn(2) {
                     GlassPanel(padding = 20, corner = 24) {
                         GlassSection("功能")
@@ -188,7 +190,7 @@ fun HomeScreen(nav: NavController) {
             }
 
             // ---- 进阶 ----
-            item {
+            item(key = "advanced") {
                 StaggerIn(3) {
                     GlassPanel(padding = 20, corner = 24) {
                         GlassSection("进阶")
@@ -241,7 +243,7 @@ fun HomeScreen(nav: NavController) {
 
             // ---- 引导 ----
             if (config == null || voice == null) {
-                item {
+                item(key = "onboarding") {
                     StaggerIn(4) {
                         GlassPanel(
                             onClick = { nav.navigateTab(if (config == null) "api" else "voices") },
@@ -277,7 +279,7 @@ fun HomeScreen(nav: NavController) {
 /** 图标气泡：柔和色底 + 深色图标 */
 @Composable
 private fun IconBubble(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     tint: Color,
 ) {
     Box(

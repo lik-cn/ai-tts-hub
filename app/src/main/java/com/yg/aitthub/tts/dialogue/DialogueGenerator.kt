@@ -1,14 +1,23 @@
 package com.yg.aitthub.tts.dialogue
 
+import com.yg.aitthub.App
+import com.yg.aitthub.audio.AudioMixer
+import com.yg.aitthub.data.model.ApiConfig
 import com.yg.aitthub.data.model.DialogueLine
 import com.yg.aitthub.data.model.DialogueProgress
 import com.yg.aitthub.data.model.DialogueProject
 import com.yg.aitthub.data.model.DialogueSpeaker
 import com.yg.aitthub.data.model.LlmConfig
+import com.yg.aitthub.data.model.PlayMode
+import com.yg.aitthub.data.model.SoundEffect
+import com.yg.aitthub.data.model.VoiceRecord
 import com.yg.aitthub.data.repo.ConfigRepository
 import com.yg.aitthub.tts.TtsEngine
 import com.yg.aitthub.tts.core.Emotion
+import com.yg.aitthub.tts.core.ProviderCapabilities
+import com.yg.aitthub.tts.core.TtsAudio
 import com.yg.aitthub.tts.core.TtsError
+import com.yg.aitthub.tts.core.TtsParams
 import com.yg.aitthub.tts.llm.LlmClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -49,6 +58,15 @@ class DialogueGenerator(
     private val _result = MutableStateFlow<ByteArray?>(null)
     val result: StateFlow<ByteArray?> = _result.asStateFlow()
 
+    /**
+     * 是否在生成中。
+     *
+     * 供 UI 直接观察，避免用 stage 字符串 contains("生成") 推断运行状态。
+     * 阶段文案随时可能调整，字符串推断脆弱且易误判。
+     */
+    private val _isRunning = MutableStateFlow(false)
+    val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
     /** 分片级断点缓存：chunkIndex -> 脚本行 */
     private val chunkCache = mutableMapOf<Int, List<DialogueLine>>()
 
@@ -56,6 +74,7 @@ class DialogueGenerator(
         _progress.value = DialogueProgress("空闲")
         _script.value = emptyList()
         _result.value = null
+        _isRunning.value = false
         chunkCache.clear()
     }
 
@@ -76,6 +95,7 @@ class DialogueGenerator(
         onLine: ((DialogueLine) -> Unit)? = null,
     ): ByteArray {
         reset()
+        _isRunning.value = true
         try {
             // 音效库，注入提示词让 AI 按分级规则挑选
             val soundEffects = repo.stateSnapshot().soundEffects
@@ -123,7 +143,7 @@ class DialogueGenerator(
             val resolved = resolveSpeakers(project)
             if (resolved.isEmpty()) throw TtsError.BadRequest("没有可用的说话人音色配置")
 
-            val audioSegments = mutableListOf<com.yg.aitthub.tts.core.TtsAudio>()
+            val audioSegments = mutableListOf<TtsAudio>()
 
             allLines.forEachIndexed { i, line ->
                 currentCoroutineContext().ensureActive()
@@ -147,32 +167,10 @@ class DialogueGenerator(
                 val voice = speakerAudio.voice
                 val baseParams = speakerAudio.params
 
-                // AI 选的情绪按厂商能力降级：
-                // 支持 emotion → 直接传；支持 instructions → 翻译成自然语言；都不支持 → 忽略
+                // AI 选的情绪按厂商能力降级，规则见 EmotionAdapter。
                 val caps = engine.providerOf(cfg).capabilities
                 val aiEmotion = if (project.autoEmotion) Emotion.fromKey(line.emotionKey) else null
-                val params = when {
-                    aiEmotion == null -> baseParams
-                    caps.emotions != null && aiEmotion in caps.emotions -> {
-                        // 厂商原生支持这个情绪
-                        baseParams.copy(emotion = aiEmotion)
-                    }
-                    caps.emotions != null -> {
-                        // 厂商支持情绪，但不支持这一种：退到最接近的或默认
-                        val fallback = nearestEmotion(aiEmotion, caps.emotions)
-                        baseParams.copy(emotion = fallback ?: baseParams.emotion)
-                    }
-                    caps.instructions -> {
-                        // 无 emotion 参数，但有自然语言指令
-                        val desc = emotionDescription(aiEmotion)
-                        val merged = listOfNotNull(
-                            baseParams.instructions?.takeIf { it.isNotBlank() },
-                            desc,
-                        ).joinToString("，")
-                        baseParams.copy(instructions = merged)
-                    }
-                    else -> baseParams  // 完全不支持，忽略
-                }
+                val params = EmotionAdapter.adapt(baseParams, aiEmotion, caps)
 
                 // 对话播讲必须拿 PCM/WAV：mp3 无法直接拼接（会变成呲呲噪音）。
                 // 按厂商的参数名注入 wav，覆盖用户配置。
@@ -218,14 +216,14 @@ class DialogueGenerator(
             // 自动存为成品：对话播出的是完整的一条，用户能在成品页长期保留、变速播放。
             // 保存失败不能影响本次播讲结果，所以包在 runCatching 里。
             runCatching {
-                val app = appContextForDecode.applicationContext as com.yg.aitthub.App
+                val app = appContextForDecode.applicationContext as App
                 val voiceNames = allLines.map { it.speaker }.distinct().joinToString("、")
                 app.products.save(
-                    audio = com.yg.aitthub.tts.core.TtsAudio(joined, "audio/wav"),
+                    audio = TtsAudio(joined, "audio/wav"),
                     text = sourceText,
                     source = "dialogue",
                     voiceName = voiceNames,
-                    durationMs = com.yg.aitthub.audio.AudioMixer.wavDurationMs(joined),
+                    durationMs = AudioMixer.wavDurationMs(joined),
                 )
             }
 
@@ -243,6 +241,9 @@ class DialogueGenerator(
         } catch (e: Exception) {
             _progress.value = DialogueProgress("失败", detail = e.message ?: "未知错误")
             throw e
+        } finally {
+            // 成功/失败/取消都会走到这里，运行状态必须复位，否则 UI 永远显示"生成中"。
+            _isRunning.value = false
         }
     }
 
@@ -254,14 +255,14 @@ class DialogueGenerator(
     private suspend fun assignSpeakersForChunk(
         chunk: TextChunker.Chunk,
         project: DialogueProject,
-        soundEffects: List<com.yg.aitthub.data.model.SoundEffect>,
+        soundEffects: List<SoundEffect>,
         llmConfig: LlmConfig,
         llmKey: String,
     ): List<DialogueLine> {
         val raw = llm.chat(
             cfg = llmConfig,
             apiKey = llmKey,
-            systemPrompt = buildAssignPrompt(project, soundEffects),
+            systemPrompt = DialoguePromptBuilder.build(project, soundEffects),
             userPrompt = buildString {
                 appendLine("原文如下（请切分并分配说话人）：")
                 appendLine("---")
@@ -278,19 +279,202 @@ class DialogueGenerator(
         return parsed
     }
 
+    /** 单个说话人解析后的音色与参数 */
+    private data class SpeakerAudio(
+        val config: ApiConfig,
+        val voice: VoiceRecord,
+        val params: TtsParams,
+    )
+
     /**
-     * 分配模式的 system prompt。
-     *
-     * 措辞要点：
-     * - 它是分配器，不是作者
-     * - 禁止同义替换（模型最常犯的"润色"）
-     * - 允许的编辑只有：切句、加说话人前缀、加情绪/音效标记、去外层引号
-     * - 引导语（「林昭说：」）直接去掉不念
+     * 解析项目的说话人：
+     * - 多人模式：按 project.speakers 逐个查 config/voice/params
+     * - 双人模式：A/B 两个音色
+     * 返回 Map<说话人名, SpeakerAudio>
      */
-    private fun buildAssignPrompt(
-        project: DialogueProject,
-        soundEffects: List<com.yg.aitthub.data.model.SoundEffect>,
-    ): String {
+    private fun resolveSpeakers(project: DialogueProject): Map<String, SpeakerAudio> {
+        val snap = repo.stateSnapshot()
+        val result = mutableMapOf<String, SpeakerAudio>()
+
+        if (project.isMulti) {
+            for (sp in project.speakers) {
+                val cfg = snap.configs.firstOrNull { it.id == sp.configId } ?: continue
+                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == sp.voiceId } ?: continue
+                val settings = repo.settingsFor(cfg.id, voice.voiceId)
+                result[sp.name] = SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
+            }
+        } else {
+            // 旧双人模式
+            fun resolve(configId: String, voiceId: String): SpeakerAudio? {
+                val cfg = snap.configs.firstOrNull { it.id == configId } ?: return null
+                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == voiceId } ?: return null
+                val settings = repo.settingsFor(cfg.id, voice.voiceId)
+                return SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
+            }
+            resolve(project.voiceAConfigId, project.voiceAVoiceId)?.let { result["A"] = it }
+            resolve(project.voiceBConfigId, project.voiceBVoiceId)?.let { result["B"] = it }
+        }
+        return result
+    }
+
+    /** 说话人名称列表，用于解析脚本 */
+    private fun speakerNames(project: DialogueProject): List<String> {
+        return if (project.isMulti) {
+            project.speakers.map { it.name }
+        } else {
+            listOf("A", "B")
+        }
+    }
+
+    /**
+     * 把 AI 分配的音效混入该句台词。
+     * sync = 音效与台词同时起；before = 音效提前 400ms（不足部分从 0 开始）。
+     */
+    private fun mixEffectIntoLine(
+        audio: TtsAudio,
+        line: DialogueLine,
+        index: Int,
+    ): TtsAudio {
+        val effect = repo.stateSnapshot().soundEffects
+            .firstOrNull { it.name == line.soundEffect } ?: return audio
+
+        val voicePcm = AudioMixer.wavToPcm(audio.bytes) ?: return audio
+        val effectPcm = AudioMixer.decodeToPcm(
+            appContextForDecode, effect.uri,
+        ) ?: return audio
+
+        // 音效压低到 40%，不盖住人声
+        val offsetMs = if (line.soundTiming == "before") -400 else 0
+        val mixed = AudioMixer.overlayAt(
+            voicePcm, effectPcm, offsetMs, effectGain = 0.4f,
+        )
+        return TtsAudio(
+            AudioMixer.toWav(mixed),
+            "audio/wav",
+        )
+    }
+
+    /**
+     * 把背景音乐铺到整条音频底下。
+     *
+     * 只取一首（按模式选），循环铺满人声长度；
+     * 循环接缝处做交叉淡化，否则「咔嚓」一下会被听成换了首歌。
+     * 解码失败自动换下一首，避免整段没声音。
+     */
+    private fun mixBackgroundMusic(voiceWav: ByteArray): ByteArray? {
+        val m = repo.stateSnapshot().bgm
+        if (!m.config.enabled || m.tracks.isEmpty()) return null
+
+        val voicePcm = AudioMixer.wavToPcm(voiceWav) ?: return null
+
+        // 按播放模式挑一首；解不出来的依次往后试
+        val ordered = when (m.config.mode) {
+            PlayMode.RANDOM -> m.tracks.shuffled()
+            PlayMode.SINGLE -> m.tracks.take(1)
+            else -> m.tracks
+        }
+        var bgmPcm: ShortArray? = null
+        for (t in ordered) {
+            bgmPcm = AudioMixer.decodeToPcm(appContextForDecode, t.uri)
+            if (bgmPcm != null && bgmPcm.isNotEmpty()) break
+            bgmPcm = null
+        }
+        val track = bgmPcm ?: return null
+        if (track.isEmpty()) return null
+
+        // 循环铺满，接缝做 120ms 交叉淡化
+        val fade = (AudioMixer.TARGET_RATE * 0.12f).toInt()
+            .coerceAtMost(track.size / 2)
+        val padded = ShortArray(voicePcm.size)
+        for (i in padded.indices) {
+            val pos = i % track.size
+            var v = track[pos].toFloat()
+            // 接近曲尾时，把开头的声音叠进来做交叉淡化
+            if (fade > 0 && pos >= track.size - fade) {
+                val k = (pos - (track.size - fade)).toFloat() / fade
+                val head = track[(pos - (track.size - fade)).coerceIn(0, track.size - 1)]
+                v = v * (1f - k) + head * k
+            }
+            padded[i] = v.toInt().coerceIn(-32768, 32767).toShort()
+        }
+
+        val mixed = AudioMixer.mix(
+            listOf(voicePcm to 1.0f, padded to m.config.bgmVolume)
+        )
+        return AudioMixer.toWav(mixed)
+    }
+
+    /**
+     * 对话播讲强制用 WAV/PCM。
+     * 不同厂商的格式参数名不同，这里统一映射。
+     */
+    private fun forceWavFormat(
+        providerId: String,
+        extras: Map<String, String>,
+    ): Map<String, String> {
+        val mutable = extras.toMutableMap()
+        when (providerId) {
+            "mimo" -> mutable["audio.format"] = "wav"
+            "fish" -> mutable["format"] = "wav"
+            "cosyvoice" -> mutable["format"] = "wav"
+            "openai" -> mutable["response_format"] = "wav"
+        }
+        return mutable
+    }
+
+    companion object {
+        fun newProject(
+            title: String,
+            sourceText: String,
+            configA: String, voiceA: String,
+            configB: String, voiceB: String,
+            chunkSize: Int = 1800,
+            autoEmotion: Boolean = true,
+        ) = DialogueProject(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            sourceText = sourceText,
+            voiceAConfigId = configA,
+            voiceAVoiceId = voiceA,
+            voiceBConfigId = configB,
+            voiceBVoiceId = voiceB,
+            chunkSize = chunkSize,
+            autoEmotion = autoEmotion,
+        )
+
+        /**
+         * 创建多人对话项目：旁白 + N 个角色。
+         * 用户只提供名称和音色，AI 按内容分配台词。
+         */
+        fun newMultiProject(
+            title: String,
+            sourceText: String,
+            speakers: List<DialogueSpeaker>,
+            chunkSize: Int = 1800,
+            autoEmotion: Boolean = true,
+        ) = DialogueProject(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            sourceText = sourceText,
+            speakers = speakers,
+            chunkSize = chunkSize,
+            autoEmotion = autoEmotion,
+        )
+    }
+}
+
+/**
+ * 分配模式的 system prompt 构建器。
+ *
+ * 措辞要点（用户明确要求，AI 分配不改写原文）：
+ * - 它是分配器，不是作者
+ * - 禁止同义替换（模型最常犯的"润色"）
+ * - 允许的编辑只有：切句、加说话人前缀、加情绪/音效标记、去外层引号
+ * - 引导语（「林昭说：」）直接去掉不念
+ */
+private object DialoguePromptBuilder {
+
+    fun build(project: DialogueProject, soundEffects: List<SoundEffect>): String {
         val narrator = project.narrator()?.name ?: "旁白"
         val roles = project.speakers.map { it.name }
         val roleList = roles.joinToString("、") { "「$it」" }
@@ -339,148 +523,36 @@ class DialogueGenerator(
             appendLine("2. 除引导语外，其余每个字都与原文相同，用词没有被替换")
         }
     }
+}
 
-    /** 单个说话人解析后的音色与参数 */
-    private data class SpeakerAudio(
-        val config: com.yg.aitthub.data.model.ApiConfig,
-        val voice: com.yg.aitthub.data.model.VoiceRecord,
-        val params: com.yg.aitthub.tts.core.TtsParams,
-    )
+/**
+ * 情绪降级：把 AI 选出的情绪按厂商能力映射到可用参数。
+ *
+ * 独立成对象是为了让编排器主流程只关心"合成"，情绪策略可单独阅读/修改，
+ * 且纯函数无副作用，便于将来单测。规则与迁移前逐字一致。
+ */
+private object EmotionAdapter {
 
-    /**
-     * 解析项目的说话人：
-     * - 多人模式：按 project.speakers 逐个查 config/voice/params
-     * - 双人模式：A/B 两个音色
-     * 返回 Map<说话人名, SpeakerAudio>
-     */
-    private fun resolveSpeakers(project: DialogueProject): Map<String, SpeakerAudio> {
-        val snap = repo.stateSnapshot()
-        val result = mutableMapOf<String, SpeakerAudio>()
-
-        if (project.isMulti) {
-            for (sp in project.speakers) {
-                val cfg = snap.configs.firstOrNull { it.id == sp.configId } ?: continue
-                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == sp.voiceId } ?: continue
-                val settings = repo.settingsFor(cfg.id, voice.voiceId)
-                result[sp.name] = SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
+    /** 支持 emotion → 直接用；不支持但支持 instructions → 翻译成自然语言；否则忽略。 */
+    fun adapt(base: TtsParams, aiEmotion: Emotion?, caps: ProviderCapabilities): TtsParams {
+        return when {
+            aiEmotion == null -> base
+            caps.emotions != null && aiEmotion in caps.emotions -> {
+                base.copy(emotion = aiEmotion)
             }
-        } else {
-            // 旧双人模式
-            fun resolve(configId: String, voiceId: String): SpeakerAudio? {
-                val cfg = snap.configs.firstOrNull { it.id == configId } ?: return null
-                val voice = repo.voicesFor(cfg.id).firstOrNull { it.voiceId == voiceId } ?: return null
-                val settings = repo.settingsFor(cfg.id, voice.voiceId)
-                return SpeakerAudio(cfg, voice, engine.paramsOf(cfg, voice, settings))
+            caps.emotions != null -> {
+                val fallback = nearestEmotion(aiEmotion, caps.emotions)
+                base.copy(emotion = fallback ?: base.emotion)
             }
-            resolve(project.voiceAConfigId, project.voiceAVoiceId)?.let { result["A"] = it }
-            resolve(project.voiceBConfigId, project.voiceBVoiceId)?.let { result["B"] = it }
-        }
-        return result
-    }
-
-    /** 说话人名称列表，用于解析脚本 */
-    private fun speakerNames(project: DialogueProject): List<String> {
-        return if (project.isMulti) {
-            project.speakers.map { it.name }
-        } else {
-            listOf("A", "B")
-        }
-    }
-
-    /**
-     * 把 AI 分配的音效混入该句台词。
-     * sync = 音效与台词同时起；before = 音效提前 400ms（不足部分从 0 开始）。
-     */
-    private fun mixEffectIntoLine(
-        audio: com.yg.aitthub.tts.core.TtsAudio,
-        line: com.yg.aitthub.data.model.DialogueLine,
-        index: Int,
-    ): com.yg.aitthub.tts.core.TtsAudio {
-        val effect = repo.stateSnapshot().soundEffects
-            .firstOrNull { it.name == line.soundEffect } ?: return audio
-
-        val voicePcm = com.yg.aitthub.audio.AudioMixer.wavToPcm(audio.bytes) ?: return audio
-        val effectPcm = com.yg.aitthub.audio.AudioMixer.decodeToPcm(
-            appContextForDecode, effect.uri,
-        ) ?: return audio
-
-        // 音效压低到 40%，不盖住人声
-        val offsetMs = if (line.soundTiming == "before") -400 else 0
-        val mixed = com.yg.aitthub.audio.AudioMixer.overlayAt(
-            voicePcm, effectPcm, offsetMs, effectGain = 0.4f,
-        )
-        return com.yg.aitthub.tts.core.TtsAudio(
-            com.yg.aitthub.audio.AudioMixer.toWav(mixed),
-            "audio/wav",
-        )
-    }
-
-    /**
-     * 把背景音乐铺到整条音频底下。
-     *
-     * 只取一首（按模式选），循环铺满人声长度；
-     * 循环接缝处做交叉淡化，否则「咔嚓」一下会被听成换了首歌。
-     * 解码失败自动换下一首，避免整段没声音。
-     */
-    private fun mixBackgroundMusic(voiceWav: ByteArray): ByteArray? {
-        val m = repo.stateSnapshot().bgm
-        if (!m.config.enabled || m.tracks.isEmpty()) return null
-
-        val voicePcm = com.yg.aitthub.audio.AudioMixer.wavToPcm(voiceWav) ?: return null
-
-        // 按播放模式挑一首；解不出来的依次往后试
-        val ordered = when (m.config.mode) {
-            com.yg.aitthub.data.model.PlayMode.RANDOM -> m.tracks.shuffled()
-            com.yg.aitthub.data.model.PlayMode.SINGLE -> m.tracks.take(1)
-            else -> m.tracks
-        }
-        var bgmPcm: ShortArray? = null
-        for (t in ordered) {
-            bgmPcm = com.yg.aitthub.audio.AudioMixer.decodeToPcm(appContextForDecode, t.uri)
-            if (bgmPcm != null && bgmPcm.isNotEmpty()) break
-            bgmPcm = null
-        }
-        val track = bgmPcm ?: return null
-        if (track.isEmpty()) return null
-
-        // 循环铺满，接缝做 120ms 交叉淡化
-        val fade = (com.yg.aitthub.audio.AudioMixer.TARGET_RATE * 0.12f).toInt()
-            .coerceAtMost(track.size / 2)
-        val padded = ShortArray(voicePcm.size)
-        for (i in padded.indices) {
-            val pos = i % track.size
-            var v = track[pos].toFloat()
-            // 接近曲尾时，把开头的声音叠进来做交叉淡化
-            if (fade > 0 && pos >= track.size - fade) {
-                val k = (pos - (track.size - fade)).toFloat() / fade
-                val head = track[(pos - (track.size - fade)).coerceIn(0, track.size - 1)]
-                v = v * (1f - k) + head * k
+            caps.instructions -> {
+                val merged = listOfNotNull(
+                    base.instructions?.takeIf { it.isNotBlank() },
+                    emotionDescription(aiEmotion),
+                ).joinToString("，")
+                base.copy(instructions = merged)
             }
-            padded[i] = v.toInt().coerceIn(-32768, 32767).toShort()
+            else -> base
         }
-
-        val mixed = com.yg.aitthub.audio.AudioMixer.mix(
-            listOf(voicePcm to 1.0f, padded to m.config.bgmVolume)
-        )
-        return com.yg.aitthub.audio.AudioMixer.toWav(mixed)
-    }
-
-    /**
-     * 对话播讲强制用 WAV/PCM。
-     * 不同厂商的格式参数名不同，这里统一映射。
-     */
-    private fun forceWavFormat(
-        providerId: String,
-        extras: Map<String, String>,
-    ): Map<String, String> {
-        val mutable = extras.toMutableMap()
-        when (providerId) {
-            "mimo" -> mutable["audio.format"] = "wav"
-            "fish" -> mutable["format"] = "wav"
-            "cosyvoice" -> mutable["format"] = "wav"
-            "openai" -> mutable["response_format"] = "wav"
-        }
-        return mutable
     }
 
     /**
@@ -521,45 +593,5 @@ class DialogueGenerator(
         Emotion.GENTLE -> "用温柔轻柔的语气"
         Emotion.SERIOUS -> "用严肃庄重的语气"
         Emotion.WHISPER -> "用接近耳语的轻声"
-    }
-
-    companion object {
-        fun newProject(
-            title: String,
-            sourceText: String,
-            configA: String, voiceA: String,
-            configB: String, voiceB: String,
-            chunkSize: Int = 1800,
-            autoEmotion: Boolean = true,
-        ) = DialogueProject(
-            id = UUID.randomUUID().toString(),
-            title = title,
-            sourceText = sourceText,
-            voiceAConfigId = configA,
-            voiceAVoiceId = voiceA,
-            voiceBConfigId = configB,
-            voiceBVoiceId = voiceB,
-            chunkSize = chunkSize,
-            autoEmotion = autoEmotion,
-        )
-
-        /**
-         * 创建多人对话项目：旁白 + N 个角色。
-         * 用户只提供名称和音色，AI 按内容分配台词。
-         */
-        fun newMultiProject(
-            title: String,
-            sourceText: String,
-            speakers: List<DialogueSpeaker>,
-            chunkSize: Int = 1800,
-            autoEmotion: Boolean = true,
-        ) = DialogueProject(
-            id = UUID.randomUUID().toString(),
-            title = title,
-            sourceText = sourceText,
-            speakers = speakers,
-            chunkSize = chunkSize,
-            autoEmotion = autoEmotion,
-        )
     }
 }

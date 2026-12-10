@@ -1,6 +1,5 @@
 package com.yg.aitthub.tts
 
-import android.os.Bundle
 import android.speech.tts.SynthesisCallback
 import android.speech.tts.SynthesisRequest
 import android.speech.tts.TextToSpeech
@@ -96,6 +95,8 @@ class AiTtsEngineService : TextToSpeechService() {
         } ?: return TextToSpeech.ERROR
 
         selectedVoiceName = voiceName
+        // onLoadVoice 是系统 TextToSpeechService 的同步回调，签名不可挂 suspend；
+        // 这里只做一次本地配置落盘，用 runBlocking 桥接以保证选择状态立即生效。
         runBlocking {
             runCatching { app.repo.setActive(config.id, voice.voiceId) }
         }
@@ -164,6 +165,8 @@ class AiTtsEngineService : TextToSpeechService() {
         } else params
 
         val audio = try {
+            // onSynthesizeText 是系统同步回调，不能在签名上加 suspend；
+            // runBlocking 是把协程合成桥接到该回调边界所必需，引擎内部已有并发闸门。
             runBlocking {
                 app.engine.synthesize(config, voice, finalParams, text, useCache = true)
             }

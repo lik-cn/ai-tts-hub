@@ -277,6 +277,7 @@ fun ProductPlayerScreen(nav: NavController) {
     // 定时弹窗
     if (showSleep) {
         androidx.compose.material3.AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { showSleep = false },
             title = { Text("定时关闭") },
             text = {

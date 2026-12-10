@@ -1,10 +1,10 @@
 package com.yg.aitthub.tts.providers
 
 import com.yg.aitthub.tts.core.ConnectionTestResult
-import com.yg.aitthub.tts.core.Emotion
 import com.yg.aitthub.tts.core.Http
 import com.yg.aitthub.tts.core.ProviderCapabilities
 import com.yg.aitthub.tts.core.ProviderContext
+import com.yg.aitthub.tts.core.ProviderSupport
 import com.yg.aitthub.tts.core.TtsAudio
 import com.yg.aitthub.tts.core.TtsError
 import com.yg.aitthub.tts.core.TtsParams
@@ -71,7 +71,7 @@ class FishAudioProvider : TtsProvider {
             val req = Request.Builder()
                 .url(url)
                 .get()
-                .header("Authorization", "Bearer ${ctx.apiKey}")
+                .header("Authorization", ProviderSupport.bearer(ctx.apiKey))
                 .build()
             val root = try {
                 Http.executeJson(req)
@@ -114,8 +114,9 @@ class FishAudioProvider : TtsProvider {
         params: TtsParams,
         onProgress: ((Float) -> Unit)?,
     ): TtsAudio = withContext(Dispatchers.IO) {
-        if (text.isBlank()) throw TtsError.BadRequest("待合成文本为空")
-        if (params.voiceId.isBlank()) throw TtsError.BadRequest("未选择音色（reference_id）")
+        ProviderSupport.validateSynthesizeInput(
+            text, params.voiceId, voiceMessage = "未选择音色（reference_id）",
+        )
 
         val format = params.extras["format"]?.takeIf { it.isNotBlank() } ?: "mp3"
         val latency = params.extras["latency"]?.takeIf { it.isNotBlank() } ?: "normal"
@@ -143,41 +144,27 @@ class FishAudioProvider : TtsProvider {
         val reqBuilder = Request.Builder()
             .url("${ctx.baseUrl.trimEnd('/')}/v1/tts")
             .post(Http.jsonBody(body.toString()))
-            .header("Authorization", "Bearer ${ctx.apiKey}")
+            .header("Authorization", ProviderSupport.bearer(ctx.apiKey))
             .header("Content-Type", "application/json")
             .header("model", ctx.model.ifBlank { defaultModel })
-        ctx.extraHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
+        ProviderSupport.applyExtraHeaders(reqBuilder, ctx)
 
         val resp = Http.execute(reqBuilder.build())
         if (resp.bytes.isEmpty()) throw TtsError.Parse("返回音频为空")
         // /v1/tts 直接返回音频二进制，不是 JSON
         val mime = resp.contentType?.substringBefore(';')?.takeIf { it.startsWith("audio/") }
-            ?: mimeFor(format)
+            ?: ProviderSupport.mimeTypeFor(format, "opus")
         onProgress?.invoke(1f)
         TtsAudio(resp.bytes, mime)
     }
 
-    private fun mimeFor(format: String) = when (format.lowercase()) {
-        "wav" -> "audio/wav"
-        "pcm" -> "audio/pcm"
-        "opus" -> "audio/opus"
-        else -> "audio/mpeg"
-    }
-
-    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult {
-        val start = System.currentTimeMillis()
-        return try {
+    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult =
+        ProviderSupport.testConnection {
             // 先拉音色，验证 key；再试合成，验证 model + 音色
             val voices = fetchVoices(ctx)
             if (voices.isEmpty()) {
-                ConnectionTestResult(false, "鉴权通过但音色列表为空，请检查账号权限", System.currentTimeMillis() - start)
-            } else {
-                ConnectionTestResult(true, "连接正常，可用音色 ${voices.size} 个", System.currentTimeMillis() - start)
+                throw TtsError.BadRequest("鉴权通过但音色列表为空，请检查账号权限")
             }
-        } catch (e: TtsError) {
-            ConnectionTestResult(false, e.message ?: "未知错误", System.currentTimeMillis() - start)
-        } catch (e: Exception) {
-            ConnectionTestResult(false, e.message ?: "未知错误", System.currentTimeMillis() - start)
+            "连接正常，可用音色 ${voices.size} 个"
         }
-    }
 }

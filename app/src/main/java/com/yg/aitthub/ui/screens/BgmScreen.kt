@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.audio.MusicPlayer
 import com.yg.aitthub.data.io.MusicImporter
+import com.yg.aitthub.ui.components.AppScreenContentPadding
 import com.yg.aitthub.ui.components.BlackPill
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassPanel
@@ -115,7 +115,7 @@ fun BgmScreen(nav: NavController) {
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 108.dp),
+            contentPadding = AppScreenContentPadding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // 顶栏
@@ -364,7 +364,6 @@ fun BgmScreen(nav: NavController) {
                             }
                             IconButton(
                                 onClick = { scope.launch { app.repo.removeTrack(track.id) } },
-                                modifier = Modifier.size(34.dp),
                             ) {
                                 Icon(
                                     Icons.Filled.Delete, "移除",

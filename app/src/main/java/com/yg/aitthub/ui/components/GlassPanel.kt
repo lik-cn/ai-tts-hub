@@ -34,11 +34,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yg.aitthub.ui.theme.GlassFillStrong
 import com.yg.aitthub.ui.theme.MonoStyle
+import com.yg.aitthub.ui.theme.InnerGlow
+import com.yg.aitthub.ui.theme.LocalReduceMotion
 import com.yg.aitthub.ui.theme.Motion
 import com.yg.aitthub.ui.theme.SpecularBottom
 import com.yg.aitthub.ui.theme.SpecularTop
@@ -64,8 +69,9 @@ fun GlassPanel(
     val pressed by interaction.collectIsPressedAsState()
 
     // 只有可点击的面板才缩，静态卡片乱缩会让人误以为能点
+    val reduce = LocalReduceMotion.current
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.985f else 1f,
+        targetValue = if (pressed && onClick != null && !reduce) Motion.PRESS_PANEL else 1f,
         animationSpec = Motion.press(),
         label = "glassScale",
     )
@@ -81,7 +87,9 @@ fun GlassPanel(
             strong -> GlassFillStrong
             else -> com.yg.aitthub.ui.theme.GlassFill
         },
-        animationSpec = Motion.move(),
+        // 与缩放用同一支弹簧：按压时缩放与变色必须合拍，
+        // 否则「缩得快、变色慢」，反馈会脱节
+        animationSpec = Motion.press(),
         label = "glassFill",
     )
     val edge = if (dark) {
@@ -96,6 +104,32 @@ fun GlassPanel(
         .scale(scale)
         .clip(shape)
         .background(fill, shape)
+        // 上缘内侧高光：玻璃的厚度感来自这条亮线，
+        // 只靠底色+边框会读成「色块」而不是「玻璃」
+        .drawWithCache {
+            val stroke = 1.dp.toPx()
+            val inset = stroke * 1.7f
+            val w = size.width
+            val cp = corner.dp.toPx()
+            val glow = Brush.horizontalGradient(
+                listOf(
+                    InnerGlow.copy(alpha = 0f),
+                    InnerGlow,
+                    InnerGlow.copy(alpha = 0f),
+                ),
+                startX = cp,
+                endX = w - cp,
+            )
+            onDrawWithContent {
+                drawContent()
+                drawLine(
+                    brush = glow,
+                    start = Offset(cp, inset),
+                    end = Offset(w - cp, inset),
+                    strokeWidth = stroke * 0.85f,
+                )
+            }
+        }
         .border(
             BorderStroke(1.dp, edge),
             shape,
@@ -132,8 +166,9 @@ fun BlackPill(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val reduce = LocalReduceMotion.current
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.968f else 1f,
+        targetValue = if (pressed && enabled && !reduce) Motion.PRESS_PILL else 1f,
         animationSpec = Motion.press(),
         label = "pillScale",
     )
@@ -196,8 +231,9 @@ fun GhostPill(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val reduce = LocalReduceMotion.current
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.968f else 1f,
+        targetValue = if (pressed && enabled && !reduce) Motion.PRESS_PILL else 1f,
         animationSpec = Motion.press(),
         label = "ghostScale",
     )
@@ -349,8 +385,9 @@ fun GlassRow(
         animationSpec = Motion.press(),
         label = "rowBg",
     )
+    val reduce = LocalReduceMotion.current
     val nudge by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 2f else 0f,
+        targetValue = if (pressed && onClick != null && !reduce) Motion.PRESS_ROW_NUDGE else 0f,
         animationSpec = Motion.press(),
         label = "rowNudge",
     )

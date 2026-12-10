@@ -4,6 +4,7 @@ import com.yg.aitthub.tts.core.ConnectionTestResult
 import com.yg.aitthub.tts.core.Http
 import com.yg.aitthub.tts.core.ProviderCapabilities
 import com.yg.aitthub.tts.core.ProviderContext
+import com.yg.aitthub.tts.core.ProviderSupport
 import com.yg.aitthub.tts.core.TtsAudio
 import com.yg.aitthub.tts.core.TtsError
 import com.yg.aitthub.tts.core.TtsParams
@@ -14,7 +15,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
@@ -106,8 +106,10 @@ class MultiTtsProvider : TtsProvider {
         params: TtsParams,
         onProgress: ((Float) -> Unit)?,
     ): TtsAudio = withContext(Dispatchers.IO) {
-        if (text.isBlank()) throw TtsError.BadRequest("文本为空")
-        if (params.voiceId.isBlank()) throw TtsError.BadRequest("未选择音色（voice）")
+        ProviderSupport.validateSynthesizeInput(
+            text, params.voiceId,
+            textMessage = "文本为空", voiceMessage = "未选择音色（voice）",
+        )
 
         // 参数已归一化为 speed/pitch 0.5..2.0、volume 0..1
         // MultiTTS 转发器要求 0..100，1.0 对应 50（正常）
@@ -204,21 +206,9 @@ class MultiTtsProvider : TtsProvider {
     /** 从目录名提取音效分类 */
     fun effectCategory(vid: String, catalog: String): String = catalog
 
-    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult {
-        val start = System.currentTimeMillis()
-        return try {
+    override suspend fun testConnection(ctx: ProviderContext): ConnectionTestResult =
+        ProviderSupport.testConnection(failurePrefix = "无法连接 MultiTTS 转发器") {
             val voices = fetchVoices(ctx)
-            ConnectionTestResult(
-                true,
-                "连接正常，${voices.size} 个音色",
-                System.currentTimeMillis() - start,
-            )
-        } catch (e: Exception) {
-            ConnectionTestResult(
-                false,
-                "无法连接 MultiTTS 转发器：${e.message}",
-                System.currentTimeMillis() - start,
-            )
+            "连接正常，${voices.size} 个音色"
         }
-    }
 }

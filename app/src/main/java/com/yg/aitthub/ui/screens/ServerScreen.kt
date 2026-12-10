@@ -2,7 +2,6 @@ package com.yg.aitthub.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,7 +31,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,25 +45,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.server.TtsServerService
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassPanel
-import com.yg.aitthub.ui.components.StatusDot
 import com.yg.aitthub.ui.components.GlassSection
+import com.yg.aitthub.ui.components.StatusDot
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.MonoStyle
+import com.yg.aitthub.ui.theme.Motion
+import com.yg.aitthub.util.KeepAlive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServerScreen(nav: NavController) {
     val vm = rememberMainViewModel()
@@ -82,11 +86,11 @@ fun ServerScreen(nav: NavController) {
     var reachable by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(running, port) {
         if (running) {
-            kotlinx.coroutines.delay(400)
-            reachable = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            delay(400)
+            reachable = withContext(Dispatchers.IO) {
                 runCatching {
-                    val c = java.net.URL("http://127.0.0.1:$port/health")
-                        .openConnection() as java.net.HttpURLConnection
+                    val c = URL("http://127.0.0.1:$port/health")
+                        .openConnection() as HttpURLConnection
                     c.connectTimeout = 1500
                     c.readTimeout = 1500
                     val ok = c.responseCode == 200
@@ -102,7 +106,7 @@ fun ServerScreen(nav: NavController) {
     val statusColor by animateColorAsState(
         targetValue = if (running) MaterialTheme.colorScheme.secondary
         else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(420),
+        animationSpec = Motion.standard(),
         label = "statusColor",
     )
 
@@ -120,12 +124,16 @@ fun ServerScreen(nav: NavController) {
   "concurrentTasks": 1
 }"""
 
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     Scaffold(
         topBar = {
+            // 本页是底栏 tab 顶层页，原本没有返回箭头。用纯标题栏而不是 AppTopBar，
+            // 避免凭空多出一个返回按钮改变导航可见行为。
             TopAppBar(
                 title = { Text("本地服务", style = MaterialTheme.typography.titleLarge) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
             )
         },
@@ -136,7 +144,7 @@ fun ServerScreen(nav: NavController) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // 状态卡
-            item {
+            item(key = "status") {
                 StaggerIn(0) {
                     Box(
                         Modifier
@@ -203,7 +211,7 @@ fun ServerScreen(nav: NavController) {
                 }
             }
 
-            item {
+            item(key = "port") {
                 StaggerIn(1) {
                     OutlinedTextField(
                         value = portText,
@@ -220,11 +228,9 @@ fun ServerScreen(nav: NavController) {
             // ---- 后台保活 ----
             // ColorOS 对后台有第二层管控：即便前台服务在跑，
             // 没允许自启动 / 没忽略电池优化，锁屏后依然会被掐。
-            item {
+            item(key = "keepalive") {
                 StaggerIn(2) {
-                    val ignoringBattery = remember {
-                        com.yg.aitthub.util.KeepAlive.isIgnoringBatteryOptimizations(ctx)
-                    }
+                    val ignoringBattery = remember { KeepAlive.isIgnoringBatteryOptimizations(ctx) }
                     var batteryGranted by remember { mutableStateOf(ignoringBattery) }
 
                     if (!batteryGranted) {
@@ -236,7 +242,7 @@ fun ServerScreen(nav: NavController) {
                             )
                             Spacer(Modifier.height(5.dp))
                             Text(
-                                if (com.yg.aitthub.util.KeepAlive.isColorOs()) {
+                                if (KeepAlive.isColorOs()) {
                                     "ColorOS 会在锁屏后清理未授权的后台。允许忽略电池优化并打开自启动，服务才不会断。"
                                 } else {
                                     "允许忽略电池优化，避免锁屏后服务被系统回收。"
@@ -249,23 +255,18 @@ fun ServerScreen(nav: NavController) {
                                 GhostPill(
                                     text = "忽略电池优化",
                                     onClick = {
-                                        if (!com.yg.aitthub.util.KeepAlive
-                                                .requestIgnoreBatteryOptimizations(ctx)
-                                        ) {
+                                        if (!KeepAlive.requestIgnoreBatteryOptimizations(ctx)) {
                                             // 已授权或系统不支持时，兜底跳应用详情
-                                            com.yg.aitthub.util.KeepAlive.openAppDetails(ctx)
+                                            KeepAlive.openAppDetails(ctx)
                                         }
-                                        batteryGranted = com.yg.aitthub.util.KeepAlive
-                                            .isIgnoringBatteryOptimizations(ctx)
+                                        batteryGranted = KeepAlive.isIgnoringBatteryOptimizations(ctx)
                                     },
                                 )
                                 GhostPill(
                                     text = "自启动管理",
                                     onClick = {
-                                        if (!com.yg.aitthub.util.KeepAlive
-                                                .openAutoStartSettings(ctx)
-                                        ) {
-                                            com.yg.aitthub.util.KeepAlive.openAppDetails(ctx)
+                                        if (!KeepAlive.openAutoStartSettings(ctx)) {
+                                            KeepAlive.openAppDetails(ctx)
                                         }
                                     },
                                 )
@@ -275,7 +276,7 @@ fun ServerScreen(nav: NavController) {
                 }
             }
 
-            item {
+            item(key = "toggle") {
                 StaggerIn(2) {
                     Button(
                         onClick = {
@@ -306,8 +307,8 @@ fun ServerScreen(nav: NavController) {
                 }
             }
 
-            item { StaggerIn(3) { GlassSection("Legado 朗读规则") } }
-            item {
+            item(key = "rules_section") { StaggerIn(3) { GlassSection("Legado 朗读规则") } }
+            item(key = "rules_toggle") {
                 StaggerIn(4) {
                     GlassPanel(onClick = { showRules = !showRules }) {
                         Column {
@@ -326,11 +327,11 @@ fun ServerScreen(nav: NavController) {
                 }
             }
 
-            item {
+            item(key = "rules") {
                 AnimatedVisibility(
                     visible = showRules,
-                    enter = fadeIn(tween(240)) + expandVertically(tween(260)),
-                    exit = fadeOut(tween(160)) + shrinkVertically(tween(200)),
+                    enter = fadeIn(Motion.enter()) + expandVertically(Motion.enter()),
+                    exit = fadeOut(Motion.exit()) + shrinkVertically(Motion.exit()),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         RuleBlock(
@@ -349,7 +350,7 @@ fun ServerScreen(nav: NavController) {
                 }
             }
 
-            item {
+            item(key = "about") {
                 StaggerIn(5) {
                     GlassPanel {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -364,8 +365,6 @@ fun ServerScreen(nav: NavController) {
                     }
                 }
             }
-
-            item { Spacer(Modifier.height(20.dp)) }
         }
     }
 }
@@ -391,7 +390,7 @@ private fun RuleBlock(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onCopy, modifier = Modifier.size(30.dp)) {
+                IconButton(onClick = onCopy) {
                     Icon(
                         Icons.Filled.ContentCopy, "复制",
                         Modifier.size(15.dp),

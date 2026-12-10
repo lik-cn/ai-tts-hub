@@ -108,4 +108,17 @@ sealed class TtsError(message: String) : Exception(message) {
     class BadRequest(message: String) : TtsError(message)
     class Parse(message: String) : TtsError(message)
     class Cancelled : TtsError("已取消")
+
+    /**
+     * 统一可读文案。UI 与 server 共用，避免各处自行拼接 e.message。
+     * 只做「加前缀」包装，底层 message 仍完整保留便于排错。
+     */
+    fun toUserMessage(): String = when (this) {
+        is Network -> "网络异常：${message.orEmpty()}"
+        is Auth -> "鉴权失败：${message.orEmpty()}"
+        is Quota -> "额度或频率受限：${message.orEmpty()}"
+        is BadRequest -> message.orEmpty()
+        is Parse -> "响应异常：${message.orEmpty()}"
+        is Cancelled -> "已取消"
+    }
 }

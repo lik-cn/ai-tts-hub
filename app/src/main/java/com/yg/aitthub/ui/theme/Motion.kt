@@ -86,6 +86,43 @@ object Motion {
     /** 展开收起 */
     const val EXPAND = 300
 
+    /** 交互反馈：按下即响应，必须在 200ms 内结束（HIG：延迟一旦出现，直接感就崩塌）。 */
+    const val FEEDBACK = 100
+
+    /** 淡入淡出：减弱动效时保留的最小反馈，用于替代位移/缩放。 */
+    const val FADE = 180
+
+    /** 退出反馈：离开比进入更快，不拖住用户的下一步操作。 */
+    const val FADE_OUT = 120
+
+    /**
+     * 小面积状态指示器的循环周期：波形 1.8s、状态点 2s。
+     * HIG 警告的 0.2Hz（≈5s）慢振荡针对全屏背景；局部指示器用呼吸节奏是可读的。
+     * 全屏光场用远慢于此的 [ORB_DRIFT]。
+     */
+    const val WAVE_LOOP = 1800
+    const val DOT_LOOP = 2000
+
+    // ---------- 无障碍尺寸 / 材质令牌 ----------
+
+    /** 触控目标：HIG 下限 44dp，Material 建议 48dp，这里取更宽松的 48dp。 */
+    const val TOUCH_TARGET = 48
+
+    /** 内容左右边距：与页面骨架 contentPadding 的 start/end 一致。 */
+    const val SCREEN_GUTTER = 16
+
+    /** 内容顶部留白 */
+    const val SCREEN_TOP = 20
+
+    /** 底栏浮层预留空间：让最后一项不被悬浮底栏遮住。 */
+    const val SCREEN_BOTTOM = 108
+
+    // ---------- 按压反馈幅度 ----------
+    // 幅度要小到不晃眼、大到能感知；统一在一处，避免各组件各拍一个数。
+    const val PRESS_PANEL = 0.985f
+    const val PRESS_PILL = 0.968f
+    const val PRESS_ROW_NUDGE = 2f
+
     // ---------- 曲线：需要补间时的曲线 ----------
 
     /**
@@ -137,3 +174,10 @@ fun rememberReduceMotion(): Boolean {
 /** 减弱动效时把位移量归零，否则原样返回。 */
 @Composable
 fun motionOffset(offset: Float): Float = if (LocalReduceMotion.current) 0f else offset
+
+/**
+ * 减弱动效时把位移/缩放归零，只保留透明度这种有助于理解状态的变化。
+ * 各组件统一走这里，避免每个调用点各写一遍 if (reduce)。
+ */
+@Composable
+fun motionScale(scale: Float): Float = if (LocalReduceMotion.current) 1f else scale

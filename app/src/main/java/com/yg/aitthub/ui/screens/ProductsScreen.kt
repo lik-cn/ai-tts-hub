@@ -211,6 +211,7 @@ fun ProductsScreen(nav: NavController) {
     // 删除确认弹窗
     if (showDeleteConfirm) {
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("确认删除") },
             text = {

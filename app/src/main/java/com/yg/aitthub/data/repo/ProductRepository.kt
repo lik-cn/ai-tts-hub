@@ -1,6 +1,7 @@
 package com.yg.aitthub.data.repo
 
 import android.content.Context
+import android.util.Log
 import com.yg.aitthub.data.model.FinishedAudio
 import com.yg.aitthub.data.model.ProductPlayerConfig
 import com.yg.aitthub.tts.core.TtsAudio
@@ -56,35 +57,52 @@ class ProductRepository(
         meta
     }
 
-    /** 删除单个成品：先删文件，再删记录（文件删失败也不影响记录清理） */
+    /**
+     * 删除单个成品：先删文件，再删记录。
+     * 文件删失败也不影响记录清理——留一个孤儿文件比留一条打不开的记录更好收拾。
+     */
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
-        val p = configRepo.stateSnapshot().products.firstOrNull { it.id == id }
-        p?.let { runCatching { fileOf(it).delete() } }
+        deleteFilesByIds(setOf(id))
         configRepo.removeProduct(id)
     }
 
     /** 批量删除 */
     suspend fun deleteMany(ids: Set<String>) = withContext(Dispatchers.IO) {
-        val all = configRepo.stateSnapshot().products
-        ids.forEach { id ->
-            all.firstOrNull { it.id == id }?.let { runCatching { fileOf(it).delete() } }
-        }
+        if (ids.isEmpty()) return@withContext
+        deleteFilesByIds(ids)
         configRepo.removeProducts(ids)
     }
 
     /** 清空所有成品 */
     suspend fun clearAll() = withContext(Dispatchers.IO) {
-        allFiles().forEach { runCatching { it.delete() } }
+        allFiles().forEach(::deleteQuietly)
         configRepo.clearProducts()
     }
 
     /**
      * 清理孤儿文件：目录里有、但状态里没有记录的文件。
-     * 异常中断可能导致这种残留，进成品页时顺手清一次。
+     * 异常中断（写了 wav 但没来得及写元数据）会留下这种残留，进成品页时顺手清一次。
+     *
+     * 判定用 file.name 对 fileName：两边都是纯文件名，
+     * 不要拿绝对路径去比，否则永远匹配不上、会把有效成品全删掉。
      */
     suspend fun cleanOrphans() = withContext(Dispatchers.IO) {
         val known = configRepo.stateSnapshot().products.map { it.fileName }.toSet()
-        allFiles().filterNot { it.name in known }.forEach { runCatching { it.delete() } }
+        allFiles().filterNot { it.name in known }.forEach(::deleteQuietly)
+    }
+
+    /** 按 id 集合删文件：一次取快照、一次遍历，避免逐条全表扫描 */
+    private fun deleteFilesByIds(ids: Set<String>) {
+        configRepo.stateSnapshot().products
+            .asSequence()
+            .filter { it.id in ids }
+            .forEach { deleteQuietly(fileOf(it)) }
+    }
+
+    private fun deleteQuietly(file: File) {
+        runCatching { file.delete() }.onFailure {
+            Log.w("ProductRepository", "成品文件删除失败：${file.name}", it)
+        }
     }
 
     private fun allFiles(): List<File> =
