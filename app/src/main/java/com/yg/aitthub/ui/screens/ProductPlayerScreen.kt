@@ -79,6 +79,13 @@ fun ProductPlayerScreen(nav: NavController) {
 
     var showSleep by remember { mutableStateOf(false) }
     var customMinutes by remember { mutableStateOf("") }
+    // 速度草稿：拖动时只动它，松手才提交给播放器。
+    // 外部（播放器）速度变化时同步回来，避免显示与实际脱节。
+    var speedDraft by remember(speed) { mutableStateOf(speed) }
+    // 进度草稿：拖动时由手指驱动，松手才回落到播放器的真实进度。
+    // 否则 seek 后 StateFlow 立刻回推 progress，滑块会被拽回去、抖动。
+    var progressDraft by remember { mutableStateOf<Float?>(null) }
+    val shownProgress = progressDraft ?: progress
 
     Box(Modifier.fillMaxSize()) {
         LiquidBackdrop()
@@ -150,8 +157,12 @@ fun ProductPlayerScreen(nav: NavController) {
 
             // 进度条
             Slider(
-                value = progress,
-                onValueChange = { player.seekTo(it) },
+                value = shownProgress,
+                onValueChange = {
+                    progressDraft = it
+                    player.seekTo(it)
+                },
+                onValueChangeFinished = { progressDraft = null },
                 modifier = Modifier.fillMaxWidth(),
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
@@ -242,11 +253,15 @@ fun ProductPlayerScreen(nav: NavController) {
             Spacer(Modifier.height(20.dp))
 
             // 调速
-            Text("播放速度 · ${String.format("%.2f", speed)}x",
+            Text("播放速度 · ${String.format("%.2f", speedDraft)}x",
                 style = MaterialTheme.typography.titleSmall)
             Slider(
-                value = speed,
-                onValueChange = { player.setSpeed(it) },
+                value = speedDraft,
+                // 拖动过程只更新本地显示，松手才真正变速：
+                // setSpeed 会重跑整段 PCM 的 WSOLA，拖动时每帧调用会瞬间堆积
+                // 多个几百万采样的 DSP 任务，直接把 App 拖崩。
+                onValueChange = { speedDraft = it },
+                onValueChangeFinished = { player.setSpeed(speedDraft) },
                 valueRange = 0.25f..3.0f,
                 modifier = Modifier.fillMaxWidth(),
                 colors = SliderDefaults.colors(
