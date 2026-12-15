@@ -89,6 +89,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // Kotlin 2.1 的 Compose 编译器插件生成的新调用需要较新的 runtime
     val composeBom = platform("androidx.compose:compose-bom:2025.05.01")
     implementation(composeBom)
@@ -117,5 +118,4 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
-    implementation("org.nanohttpd:nanohttpd:2.3.1")
 }

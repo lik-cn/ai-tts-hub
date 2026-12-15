@@ -248,8 +248,10 @@ class MainViewModel(private val app: App) : ViewModel() {
 
     // ---------- 其他 ----------
 
-    fun saveServer(cfg: com.yg.aitthub.data.model.ServerConfig) {
-        viewModelScope.launch { repo.saveServerConfig(cfg) }
+    fun setCacheEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.saveProductionDefaults(repo.stateSnapshot().productionDefaults.copy(cacheEnabled = enabled))
+        }
     }
 
     fun clearCache() {

@@ -132,5 +132,51 @@ data class AppState(
         com.yg.aitthub.data.model.VoiceUsage(),
     /** 当前视觉风格；旧 state.json 缺字段时自动使用 GLASS */
     val themeStyle: AppThemeStyle = AppThemeStyle.GLASS,
-    val version: Int = 1,
-)
+    val version: Int = 2,
+
+    // ==================== V2 新增字段（§2.8）====================
+    // 全部带默认值，旧 state.json 缺字段时自动走默认值；
+    // v1→v2 迁移在 ConfigRepository 内完成，保留旧字段不删除。
+
+    /** 书列表（V2 核心） */
+    val books: List<Book> = emptyList(),
+    /** 章列表（V2 核心） */
+    val chapters: List<Chapter> = emptyList(),
+    /** 卷列表（卷→章两级） */
+    val volumes: List<Volume> = emptyList(),
+    /** V2 成品（每章一条），与 v1 products 并存直到迁移完成 */
+    val finishedProducts: List<FinishedProduct> = emptyList(),
+    /** 音效池 V2（与 v1 soundEffects 并存） */
+    val soundPool: List<SoundEffectV2> = emptyList(),
+    /** 音乐池 V2（与 v1 bgm 并存） */
+    val musicPool: List<MusicTrackV2> = emptyList(),
+    /** 音乐池全局配置 */
+    val musicPoolConfig: MusicPoolConfig = MusicPoolConfig(),
+    /** 制作默认参数（v1 server 的并发/缓存字段迁入） */
+    val productionDefaults: ProductionDefaults = ProductionDefaults(),
+    /** 制作流程模板 */
+    val templates: List<ProductionTemplate> = emptyList(),
+    /** 按书分组的角色绑定（v1 rolePools 迁入） */
+    val roleBindings: List<RoleBindingPool> = emptyList(),
+    /** 回收站 */
+    val trash: List<TrashEntry> = emptyList(),
+    /** 播放历史 */
+    val playHistory: List<PlayHistory> = emptyList(),
+    /** 人名/名词词典 */
+    val pronunciationDictionaries: List<PronunciationDictionary> = emptyList(),
+    /** 特殊符号策略 */
+    val symbolPolicy: SymbolPolicy = SymbolPolicy(),
+    /** WorkBuddy 账号池（凭据不在这里） */
+    val workBuddyAccounts: List<WorkBuddyAccount> = emptyList(),
+    /** WorkBuddy 偏好模型（v1 llm.model 迁入） */
+    val preferredWorkBuddyModel: String = "",
+    /** WorkBuddy 账号选择策略 */
+    val accountSelectionPolicy: AccountSelectionPolicy = AccountSelectionPolicy.AUTO_FAILOVER,
+    /** 成品输出格式/采样率 */
+    val audioOutput: AudioOutputConfig = AudioOutputConfig(),
+    /** 回收站保留天数：7 / 30 / 0=永不自动清理 */
+    val trashRetainDays: Int = 30,
+) {
+    /** v1 兼容：version==1 或未迁移的旧文件 */
+    val isLegacy: Boolean get() = version < 2
+}

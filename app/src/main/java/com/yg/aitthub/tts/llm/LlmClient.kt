@@ -8,10 +8,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.putJsonArray
 import okhttp3.Request
 
@@ -34,12 +35,13 @@ class LlmClient {
         userPrompt: String,
         onDelta: ((String) -> Unit)? = null,
     ): String = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw TtsError.Auth("未填写 AI 改写服务的 API Key")
+        if (apiKey.isBlank()) throw TtsError.Auth("未填写 AI 编排服务的 API Key")
 
         val body = buildJsonObject {
             put("model", cfg.model)
             put("temperature", cfg.temperature.toDouble())
             put("max_tokens", cfg.maxTokens)
+            putJsonObject("response_format") { put("type", "json_object") }
             putJsonArray("messages") {
                 add(buildJsonObject {
                     put("role", "system")
@@ -85,7 +87,7 @@ class LlmClient {
     suspend fun test(cfg: LlmConfig, apiKey: String): Result<Long> {
         val start = System.currentTimeMillis()
         return runCatching {
-            chat(cfg, apiKey, "你是助手。", "回复「ok」两个字，不要标点。")
+            chat(cfg, apiKey, "请只输出 JSON。", "回复 {\"ok\":true}。")
             System.currentTimeMillis() - start
         }
     }

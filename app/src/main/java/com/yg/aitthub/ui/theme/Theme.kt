@@ -24,23 +24,11 @@ import com.yg.aitthub.data.model.AppThemeStyle
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
-/**
- * Liquid Glass 主题 —— Human Interface Guidelines。
- *
- * 排版依据 HIG 的 Typography 章节（对应 SF Pro 的 Text / Display 两套光学尺寸）：
- * - 大字号用负字距（字越大，字间显得越松）
- * - 小字号用略正字距（保证可读）
- * - 行高与字号反向：标题紧、正文松
- * - 层级由「字重 + 字号 + 行高」共同建立，不是只靠放大
- *
- * 字距是全套最容易做错的地方：固定一个 letter-spacing 一定在某处是错的。
- * 这里每个层级单独给值。
- */
-
+// 完整覆盖 Material 3 的层级，避免菜单、底栏或对话框回落到默认紫色。
 private val LightScheme = lightColorScheme(
     primary = PillBlack,
     onPrimary = Color_White,
-    primaryContainer = FieldFill,
+    primaryContainer = FieldFillAlt,
     onPrimaryContainer = Ink,
     secondary = AccentBlue,
     onSecondary = Color_White,
@@ -52,11 +40,21 @@ private val LightScheme = lightColorScheme(
     onTertiaryContainer = InkSoft,
     background = Canvas,
     onBackground = Ink,
-    surface = GlassFill,
+    surface = GlassFillStrong,
     onSurface = Ink,
     surfaceVariant = FieldFill,
     onSurfaceVariant = Muted,
-    surfaceContainerHigh = GlassFillStrong,
+    surfaceTint = PillBlack,
+    inverseSurface = DarkCanvasSoft,
+    inverseOnSurface = DarkInk,
+    inversePrimary = DarkPill,
+    surfaceContainerLowest = GlassFillStrong,
+    surfaceContainerLow = CanvasSoft,
+    surfaceContainer = Canvas,
+    surfaceContainerHigh = FieldFill,
+    surfaceContainerHighest = CanvasDeep,
+    surfaceBright = CanvasSoft,
+    surfaceDim = CanvasDeep,
     outline = Color_OutlineLight,
     outlineVariant = Color_OutlineSoft,
     error = Danger,
@@ -68,27 +66,37 @@ private val LightScheme = lightColorScheme(
 private val DarkScheme = darkColorScheme(
     primary = DarkPill,
     onPrimary = DarkPillText,
-    primaryContainer = DarkField,
+    primaryContainer = ToolAccentSoft,
     onPrimaryContainer = DarkInk,
-    secondary = AccentBlue,
-    onSecondary = Color_White,
+    secondary = DarkMuted,
+    onSecondary = DarkPillText,
     secondaryContainer = DarkField,
     onSecondaryContainer = DarkInk,
-    tertiary = AccentTeal,
-    onTertiary = Color_White,
+    tertiary = DarkPill,
+    onTertiary = DarkPillText,
     tertiaryContainer = DarkField,
     onTertiaryContainer = DarkInk,
     background = DarkCanvas,
     onBackground = DarkInk,
-    surface = DarkGlass,
+    surface = DarkGlassStrong,
     onSurface = DarkInk,
     surfaceVariant = DarkField,
     onSurfaceVariant = DarkMuted,
-    surfaceContainerHigh = DarkGlassStrong,
+    surfaceTint = DarkPill,
+    inverseSurface = CanvasSoft,
+    inverseOnSurface = Ink,
+    inversePrimary = PillBlack,
+    surfaceContainerLowest = DarkCanvasDeep,
+    surfaceContainerLow = DarkCanvasSoft,
+    surfaceContainer = DarkGlassStrong,
+    surfaceContainerHigh = DarkField,
+    surfaceContainerHighest = Color_OutlineDarkSoft,
+    surfaceBright = Color_OutlineDarkSoft,
+    surfaceDim = DarkCanvas,
     outline = Color_OutlineDark,
     outlineVariant = Color_OutlineDarkSoft,
-    error = Danger,
-    onError = Color_White,
+    error = Color(0xFFFFB4AB),
+    onError = Color_ErrorSoftDark,
     errorContainer = Color_ErrorSoftDark,
     onErrorContainer = Color(0xFFFFB4AB),
 )
@@ -116,8 +124,18 @@ private val AppleScheme = lightColorScheme(
     onSurface = AppleInk,
     surfaceVariant = AppleFill,
     onSurfaceVariant = AppleMuted,
-    surfaceContainerHigh = AppleCard,
-    outline = AppleHairline,
+    surfaceTint = AppleBlue,
+    inverseSurface = AppleInk,
+    inverseOnSurface = AppleCard,
+    inversePrimary = Color(0xFFA7C9FF),
+    surfaceContainerLowest = AppleCard,
+    surfaceContainerLow = AppleCard,
+    surfaceContainer = AppleCanvas,
+    surfaceContainerHigh = AppleFill,
+    surfaceContainerHighest = AppleHairline,
+    surfaceBright = AppleCard,
+    surfaceDim = AppleHairline,
+    outline = Color(0xFF727681),
     outlineVariant = AppleHairline,
     error = Danger,
     onError = Color_White,
@@ -126,20 +144,20 @@ private val AppleScheme = lightColorScheme(
 )
 
 /**
- * 深色工具：近黑画布 + 薰衣草强调 + 发丝边框。
+ * 深色工具：近黑画布 + 海玻璃强调 + 发丝边框。
  * 强调色不做高饱和，避免长时间阅读疲劳。
  */
 private val ToolScheme = darkColorScheme(
     primary = ToolAccent,
-    onPrimary = Color_White,
-    primaryContainer = ToolRaised,
+    onPrimary = DarkPillText,
+    primaryContainer = ToolAccentSoft,
     onPrimaryContainer = ToolInk,
     secondary = ToolAccent,
-    onSecondary = Color_White,
-    secondaryContainer = ToolRaised,
+    onSecondary = DarkPillText,
+    secondaryContainer = ToolAccentSoft,
     onSecondaryContainer = ToolInk,
-    tertiary = AccentTeal,
-    onTertiary = Color_White,
+    tertiary = ToolMuted,
+    onTertiary = DarkPillText,
     tertiaryContainer = ToolRaised,
     onTertiaryContainer = ToolInk,
     background = ToolCanvas,
@@ -148,25 +166,32 @@ private val ToolScheme = darkColorScheme(
     onSurface = ToolInk,
     surfaceVariant = ToolRaised,
     onSurfaceVariant = ToolMuted,
+    surfaceTint = ToolAccent,
+    inverseSurface = CanvasSoft,
+    inverseOnSurface = Ink,
+    inversePrimary = PillBlack,
+    surfaceContainerLowest = ToolCanvas,
+    surfaceContainerLow = ToolCard,
+    surfaceContainer = ToolCard,
     surfaceContainerHigh = ToolRaised,
+    surfaceContainerHighest = ToolHairlineSoft,
+    surfaceBright = ToolHairlineSoft,
+    surfaceDim = ToolCanvas,
     outline = ToolHairline,
     outlineVariant = ToolHairlineSoft,
-    error = Danger,
-    onError = Color_White,
+    error = Color(0xFFFFB4AB),
+    onError = Color_ErrorSoftDark,
     errorContainer = Color_ErrorSoftDark,
     onErrorContainer = Color(0xFFFFB4AB),
 )
 
-/**
- * 圆角：HIG 的连续曲率感。
- * Android 只能给圆角半径，用较大半径 + 内外一致的比例去逼近。
- */
+// 大面板和输入框用克制的圆角，完整胶囊留给按钮。
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(22.dp),
 )
 
 /** 苹果原生：连续但克制的圆角 */
@@ -214,30 +239,21 @@ private fun style(
 )
 
 private val AppTypography = Typography(
-    // Large Title 34/41，负字距 0.4
-    displayLarge = style(34, 41, FontWeight.SemiBold, -0.4f),
-    // Title 1 28/34
-    displayMedium = style(28, 34, FontWeight.SemiBold, -0.3f),
-    // Title 2 22/28
-    displaySmall = style(22, 28, FontWeight.SemiBold, -0.2f),
-    // Headline 17/22 半粗
-    headlineMedium = style(17, 22, FontWeight.SemiBold, -0.2f),
-    headlineSmall = style(15, 20, FontWeight.SemiBold, -0.1f),
-    // 区块标题
-    titleLarge = style(19, 24, FontWeight.SemiBold, -0.2f),
-    titleMedium = style(16, 21, FontWeight.Medium, -0.1f),
-    titleSmall = style(14, 19, FontWeight.Medium, 0f),
-    // Body 17/22 是 HIG 的正文字号，中文取 16 更省行宽
-    bodyLarge = style(16, 23, FontWeight.Normal, 0f),
-    bodyMedium = style(14, 20, FontWeight.Normal, 0f),
-    // Footnote 13/18
-    bodySmall = style(13, 18, FontWeight.Normal, 0.05f),
-    // 按钮 15/18
-    labelLarge = style(15, 19, FontWeight.Medium, 0f),
-    // Caption 12/16，小字加一点正字距
-    labelMedium = style(12, 16, FontWeight.Medium, 0.2f),
-    // Caption 2 11/14
-    labelSmall = style(11, 14, FontWeight.SemiBold, 0.3f),
+    displayLarge = style(36, 46, FontWeight.Bold, -0.35f),
+    displayMedium = style(32, 42, FontWeight.Bold, -0.2f),
+    displaySmall = style(28, 37, FontWeight.SemiBold),
+    headlineLarge = style(26, 35, FontWeight.SemiBold),
+    headlineMedium = style(23, 31, FontWeight.SemiBold),
+    headlineSmall = style(20, 28, FontWeight.SemiBold),
+    titleLarge = style(20, 28, FontWeight.SemiBold),
+    titleMedium = style(16, 23, FontWeight.SemiBold),
+    titleSmall = style(14, 21, FontWeight.Medium),
+    bodyLarge = style(16, 25),
+    bodyMedium = style(14, 22),
+    bodySmall = style(13, 20),
+    labelLarge = style(14, 20, FontWeight.SemiBold),
+    labelMedium = style(13, 19, FontWeight.Medium),
+    labelSmall = style(11, 16, FontWeight.SemiBold, 0.2f),
 )
 
 /** 等宽：技术信息（voice id、端口、key） */
@@ -249,13 +265,7 @@ val MonoStyle = TextStyle(
 )
 
 /** 大号展示标题，首页状态用 */
-val DisplayStyle = TextStyle(
-    fontFamily = FontFamily.SansSerif,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 30.sp,
-    lineHeight = 35.sp,
-    letterSpacing = (-0.6).sp,
-)
+val DisplayStyle = AppTypography.displayMedium
 
 @Composable
 fun AiTtsHubTheme(

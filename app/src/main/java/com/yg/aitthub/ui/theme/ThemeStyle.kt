@@ -17,7 +17,7 @@ val LocalThemeStyle = compositionLocalOf { AppThemeStyle.GLASS }
 /** 用户可见名称，设置页切换器可直接用。 */
 val AppThemeStyle.displayName: String
     get() = when (this) {
-        AppThemeStyle.GLASS -> "玻璃"
+        AppThemeStyle.GLASS -> "海玻璃"
         AppThemeStyle.APPLE -> "苹果原生"
         AppThemeStyle.DARK -> "深色工具"
     }
@@ -47,7 +47,7 @@ data class StyleSpec(
     val fieldRadius: Dp,
     /** 标签/Chip 圆角 */
     val chipRadius: Dp,
-    /** 是否需要显式描边（玻璃风靠高光，不需要） */
+    /** 是否需要显式描边 */
     val hasBorder: Boolean,
     /** 描边宽度 */
     val borderWidth: Dp,
@@ -73,18 +73,18 @@ val LocalStyleTokens = compositionLocalOf { StyleTokens.Glass }
  * ```
  */
 object StyleTokens {
-    /** 玻璃：大圆角、无实描边、有高光与背景光场。 */
+    /** 海玻璃：薄描边和浅色纸面，仅在背景保留一层极淡色调。 */
     val Glass = StyleSpec(
-        buttonRadius = 22.dp,
-        cardRadius = 26.dp,
-        panelRadius = 32.dp,
-        fieldRadius = 18.dp,
-        chipRadius = 16.dp,
-        hasBorder = false,
-        borderWidth = 0.dp,
-        hasGlassHighlight = true,
+        buttonRadius = 24.dp,
+        cardRadius = 14.dp,
+        panelRadius = 22.dp,
+        fieldRadius = 12.dp,
+        chipRadius = 10.dp,
+        hasBorder = true,
+        borderWidth = 1.dp,
+        hasGlassHighlight = false,
         useGlassBackdrop = true,
-        elevation = 2.dp,
+        elevation = 0.dp,
     )
 
     /** 苹果原生：中等圆角、发丝描边、白卡、无玻璃效果。 */

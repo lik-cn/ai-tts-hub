@@ -17,13 +17,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -39,34 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.yg.aitthub.App
-import com.yg.aitthub.audio.PreviewPlayer
+import com.yg.aitthub.data.model.NarrationMode
 import com.yg.aitthub.data.model.DialogueLine
-import com.yg.aitthub.data.model.DialogueProgress
-import com.yg.aitthub.data.model.DialogueSpeaker
-import com.yg.aitthub.data.model.LlmConfig
 import com.yg.aitthub.data.model.VoiceRecord
 import com.yg.aitthub.tts.core.Emotion
-import com.yg.aitthub.tts.core.TtsAudio
-import com.yg.aitthub.tts.dialogue.DialogueGenerator
-import com.yg.aitthub.tts.dialogue.TextChunker
-import com.yg.aitthub.ui.components.BlackPill
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.filterVoices
-import com.yg.aitthub.ui.theme.MonoStyle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import java.util.UUID
-
-/**
- * 对话播讲页的私有子组件与 UI 状态。
- *
- * 从 DialogueScreen.kt 拆出的理由：原单文件 714 行，状态、编排、六个区块和两种
- * 复用行混在一起，任何一处改动都要在几百行里定位。这里按「区块」切开，
- * 每个 Section 只依赖自己的数据与回调，DialogueScreen 退化为骨架 + 编排。
- * 所有文案、流程顺序、生成触发条件与 BGM 事实均逐字保留。
- */
 
 /** 多人对话里一个可编辑角色。提到文件级，避免定义落在 Composable 内部。 */
 internal data class RoleDraft(
@@ -79,16 +57,14 @@ internal data class RoleDraft(
 internal data class DialogueUiState(
     val sourceText: String = "",
     val fileName: String = "",
-    /** 历史命名 multiMode：true=多人（旁白+角色），false=双人（旧模式）。 */
-    val isMultiSpeakerMode: Boolean = true,
+    val mode: NarrationMode = NarrationMode.SINGLE,
+    val bgmId: String? = null,
+    val singleWithAi: Boolean = false,
     val narratorVoice: VoiceRecord? = null,
     val roles: List<RoleDraft> = listOf(RoleDraft(name = "角色1"), RoleDraft(name = "角色2")),
     val voiceA: VoiceRecord? = null,
     val voiceB: VoiceRecord? = null,
-    val llmKey: String = "",
     val autoEmotion: Boolean = true,
-    val paused: Boolean = false,
-    val hasAudio: Boolean = false,
 )
 
 /**
@@ -142,36 +118,21 @@ internal fun SpeakerCard(
 ) {
     GlassPanel {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (rolePoolCount > 0) {
-                GhostPill(
-                    text = "管理角色池（$rolePoolCount 个分组）",
-                    onClick = onManagePool,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NarrationMode.entries.forEach { mode ->
+                    FilterChip(selected = ui.mode == mode,
+                        onClick = { onChange { it.copy(mode = mode) } },
+                        label = { Text(mode.label) }, modifier = Modifier.weight(1f))
+                }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = ui.isMultiSpeakerMode,
-                    onClick = { onChange { it.copy(isMultiSpeakerMode = true) } },
-                    label = { Text("多人对话", style = MaterialTheme.typography.labelMedium) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
-                    ),
-                )
-                FilterChip(
-                    selected = !ui.isMultiSpeakerMode,
-                    onClick = { onChange { it.copy(isMultiSpeakerMode = false) } },
-                    label = { Text("双人（旧）", style = MaterialTheme.typography.labelMedium) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
-                    ),
-                )
-            }
-
-            if (ui.isMultiSpeakerMode) {
+            if (ui.mode == NarrationMode.SINGLE) {
+                VoicePickerRow("朗读音色", "整章使用同一个声音", allVoices, ui.narratorVoice) { v ->
+                    onChange { it.copy(narratorVoice = v) }
+                }
+            } else if (ui.mode == NarrationMode.MULTI) {
+                GhostPill(text = "管理角色池（$rolePoolCount 个分组）", onClick = onManagePool, modifier = Modifier.fillMaxWidth())
                 Text(
-                    "旁白唯一，角色不限数量。你只填名字、选音色，AI 只负责切分与分配，原文一字不改；若检测到改写会自动阻止并重试。",
+                    "设置旁白和每位角色的音色。AI 只分配原文，不改写台词。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -249,15 +210,15 @@ internal fun SpeakerCard(
                 )
             } else {
                 VoicePickerRow(
-                    label = "主持人 A",
-                    hint = "提问、引导",
+                    label = "演播 A",
+                    hint = "第一位演播人",
                     voices = allVoices,
                     selected = ui.voiceA,
                     onSelect = { voice -> onChange { it.copy(voiceA = voice) } },
                 )
                 VoicePickerRow(
-                    label = "主持人 B",
-                    hint = "解答、展开",
+                    label = "演播 B",
+                    hint = "第二位演播人",
                     voices = allVoices,
                     selected = ui.voiceB,
                     onSelect = { voice -> onChange { it.copy(voiceB = voice) } },
@@ -269,48 +230,6 @@ internal fun SpeakerCard(
                     "还没有音色，先去「音色」页获取",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-    }
-}
-
-/** 3 · AI 改写服务：展示服务信息、编辑 Key、保存、跳转设置。 */
-@Composable
-internal fun LlmCard(
-    ui: DialogueUiState,
-    llm: LlmConfig,
-    app: App,
-    scope: CoroutineScope,
-    onOpenSettings: () -> Unit,
-    onChange: DialogueUiUpdater,
-) {
-    GlassPanel {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "${llm.baseUrl}  ·  ${llm.model}",
-                style = MonoStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedTextField(
-                value = ui.llmKey,
-                onValueChange = { value -> onChange { it.copy(llmKey = value) } },
-                label = { Text("API Key") },
-                placeholder = { Text("sk-…") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                textStyle = MonoStyle,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GhostPill(
-                    text = "保存 Key",
-                    onClick = { scope.launch { app.repo.saveLlmConfig(llm, ui.llmKey) } },
-                    modifier = Modifier.weight(1f),
-                )
-                GhostPill(
-                    text = "服务设置",
-                    onClick = onOpenSettings,
-                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -350,137 +269,6 @@ internal fun AutoEmotionCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-/** 4b · 生成按钮 + 进度。生成触发条件与五段流程编排逐字保留。 */
-@Composable
-internal fun GenerateCard(
-    ui: DialogueUiState,
-    running: Boolean,
-    progress: DialogueProgress,
-    gen: DialogueGenerator,
-    llm: LlmConfig,
-    app: App,
-    scope: CoroutineScope,
-    onChange: DialogueUiUpdater,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val canGenerate = !running && ui.sourceText.length > 50 && ui.llmKey.isNotBlank() &&
-                if (ui.isMultiSpeakerMode) {
-                    ui.narratorVoice != null && ui.roles.any { it.voice != null && it.name.isNotBlank() }
-                } else {
-                    ui.voiceA != null && ui.voiceB != null
-                }
-
-        BlackPill(
-            text = if (running) "生成中…" else "开始生成对话",
-            enabled = canGenerate,
-            loading = running,
-            onClick = {
-                scope.launch {
-                    runCatching {
-                        app.repo.saveLlmConfig(llm, ui.llmKey)
-                        val project = if (ui.isMultiSpeakerMode) {
-                            val narrator = ui.narratorVoice ?: return@launch
-                            val speakerList = mutableListOf<DialogueSpeaker>()
-                            speakerList += DialogueSpeaker(
-                                name = "旁白",
-                                configId = narrator.configId,
-                                voiceId = narrator.voiceId,
-                                isNarrator = true,
-                            )
-                            ui.roles.forEach { r ->
-                                val v = r.voice ?: return@forEach
-                                if (r.name.isBlank()) return@forEach
-                                speakerList += DialogueSpeaker(
-                                    name = r.name.trim(),
-                                    configId = v.configId,
-                                    voiceId = v.voiceId,
-                                )
-                            }
-                            DialogueGenerator.newMultiProject(
-                                title = ui.fileName.ifBlank { "对话" },
-                                sourceText = ui.sourceText,
-                                speakers = speakerList,
-                                autoEmotion = ui.autoEmotion,
-                            )
-                        } else {
-                            val a = ui.voiceA ?: return@launch
-                            val b = ui.voiceB ?: return@launch
-                            DialogueGenerator.newProject(
-                                title = ui.fileName.ifBlank { "对话" },
-                                sourceText = ui.sourceText,
-                                configA = a.configId, voiceA = a.voiceId,
-                                configB = b.configId, voiceB = b.voiceId,
-                                autoEmotion = ui.autoEmotion,
-                            )
-                        }
-                        gen.generate(
-                            project = project,
-                            sourceText = ui.sourceText,
-                            llmConfig = llm,
-                            llmKey = ui.llmKey,
-                        )
-                    }.onSuccess { onChange { it.copy(hasAudio = true) } }
-                }
-            },
-        )
-        if (running) {
-            LinearProgressIndicator(
-                progress = { progress.fraction },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Text(
-            "${progress.stage}  ${progress.detail}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** 5 · 播放。BGM 事实注释逐字保留。 */
-@Composable
-internal fun PlaybackCard(
-    result: ByteArray?,
-    playing: Boolean,
-    ui: DialogueUiState,
-    player: PreviewPlayer,
-    onChange: DialogueUiUpdater,
-) {
-    GlassPanel {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BlackPill(
-                text = if (playing) "暂停" else "播放",
-                onClick = {
-                    val audio = result ?: return@BlackPill
-                    if (playing) {
-                        player.pause(); onChange { it.copy(paused = true) }
-                    } else if (ui.paused) {
-                        // 暂停后继续，从当前位置播
-                        player.resume(); onChange { it.copy(paused = false) }
-                    } else {
-                        // 注意：背景音乐已经在合成阶段混进这条音频（DialogueGenerator
-                        // 的 mixBackgroundMusic），这里绝不能再起一个实时播放器，
-                        // 否则两套 BGM 叠加 = 几首歌同时响。
-                        runCatching {
-                            player.play(TtsAudio(audio, "audio/wav")) {
-                                onChange { it.copy(paused = false) }
-                            }
-                            onChange { it.copy(paused = false) }
-                        }
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = { player.stop(); onChange { it.copy(paused = false) } }) {
-                Icon(Icons.Filled.Stop, "停止")
-            }
         }
     }
 }
@@ -606,9 +394,8 @@ internal fun DialogueLineRow(line: DialogueLine, index: Int) {
                 }
                 Spacer(Modifier.height(4.dp))
             }
-            // 显示实际会念的内容：引导语在合成前会被擦掉，预览也照实显示
             Text(
-                TextChunker.stripLeadIns(line.text).trim().ifEmpty { line.text },
+                line.text,
                 style = MaterialTheme.typography.bodySmall,
             )
         }

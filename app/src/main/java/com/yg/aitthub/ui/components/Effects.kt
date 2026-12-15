@@ -9,7 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -45,20 +45,21 @@ fun SoundWave(
     // reduce / 非播放态：连 infinite transition 都不创建，彻底停帧。
     // animateFloat 的 spec 不能把 snap 与 infiniteRepeatable 混在一个 if 里（类型不同），
     // 所以抽出独立 composable：只有需要动画时才调用它。
-    val phase = if (reduce || !active) 0.15f else WavePhase()
+    val phase = if (reduce || !active) null else WavePhase()
 
-    Canvas(modifier.size(width = (barWidth + 3.dp) * barCount, height = maxHeight)) {
-        val bw = barWidth.toPx()
-        val gap = 3.dp.toPx()
+    val bars = barCount.coerceAtLeast(1)
+    Canvas(modifier.size(width = barWidth * bars + 3.dp * (bars - 1), height = maxHeight)) {
+        val pitch = size.width / bars
+        val bw = barWidth.toPx().coerceAtMost(pitch)
         val h = size.height
         val corner = CornerRadius(bw / 2, bw / 2)
+        val t = phase?.value ?: 0.15f
 
-        for (i in 0 until barCount) {
-            val wave = sin((phase * 2 * PI) + i * 0.85).toFloat()
+        for (i in 0 until bars) {
+            val wave = sin((t * 2 * PI) + i * 0.85).toFloat()
             val norm = (wave + 1f) / 2f
-            // 振幅下限 0.18，保证即使相位在波谷也有可见高度
-            val barH = h * (0.18f + norm * 0.82f)
-            val x = i * (bw + gap)
+            val barH = h * if (active) (0.24f + norm * 0.76f) else (0.16f + norm * 0.22f)
+            val x = i * pitch + (pitch - bw) / 2f
             val top = (h - barH) / 2
 
             drawRoundRect(
@@ -74,7 +75,7 @@ fun SoundWave(
 /**
  * 状态点。
  *
- * 运行中：呼吸式明暗（2.4s 周期，alpha 1.0↔0.5）。
+ * 运行中：实心。
  * 停止：空心圈，明确区分「没开」和「开了但静音」。
  */
 @Composable
@@ -84,15 +85,11 @@ fun StatusDot(
     active: Boolean = true,
     size: Dp = 8.dp,
 ) {
-    val reduce = LocalReduceMotion.current
-    // reduce 时不创建无限动画，直接固定 alpha
-    val a = if (reduce) 1f else DotAlpha()
-
     Canvas(modifier.size(size * 2)) {
         val r = size.toPx() / 2
         val c = Offset(this.size.width / 2, this.size.height / 2)
         if (active) {
-            drawCircle(color = color.copy(alpha = a), radius = r, center = c)
+            drawCircle(color = color, radius = r, center = c)
         } else {
             drawCircle(
                 color = color.copy(alpha = 0.45f),
@@ -106,7 +103,7 @@ fun StatusDot(
 
 /** 波形相位动画。只在需要动时被调用，reduce 时不调用即无帧调度。 */
 @Composable
-private fun WavePhase(): Float {
+private fun WavePhase(): State<Float> {
     val transition = rememberInfiniteTransition(label = "wave")
     return transition.animateFloat(
         initialValue = 0f,
@@ -116,21 +113,5 @@ private fun WavePhase(): Float {
             repeatMode = RepeatMode.Restart,
         ),
         label = "t",
-    ).value
+    )
 }
-
-/** 状态点呼吸 alpha。只在需要动时被调用。 */
-@Composable
-private fun DotAlpha(): Float {
-    val transition = rememberInfiniteTransition(label = "dot")
-    return transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(Motion.DOT_LOOP, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "dotAlpha",
-    ).value
-}
-

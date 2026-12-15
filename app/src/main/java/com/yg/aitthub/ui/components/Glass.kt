@@ -20,8 +20,7 @@ import androidx.compose.ui.unit.dp
 /**
  * 背景光场的旧入口，保留给已有页面。
  *
- * 实现已迁移到 [LiquidBackdrop]：Liquid Glass 的玻璃需要背后有可折射的东西，
- * 背景从「装饰」变成了材质的一部分。
+ * 实现由 [LiquidBackdrop] 提供，保留原调用方式。
  */
 @Composable
 fun GlowBackground(
@@ -47,11 +46,12 @@ fun BrandMark(
     name: String,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
-                .size(30.dp)
-                .background(MaterialTheme.colorScheme.primary, CircleShape),
+                .size(32.dp)
+                .background(colors.primary, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(Modifier.size(14.dp)) {
@@ -65,7 +65,7 @@ fun BrandMark(
                     val x = (w - (barW * 3 + gap * 2)) / 2 + i * (barW + gap)
                     val barH = h * frac
                     drawRoundRect(
-                        color = Color.White,
+                        color = colors.onPrimary,
                         topLeft = Offset(x, (h - barH) / 2),
                         size = androidx.compose.ui.geometry.Size(barW, barH),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2, barW / 2),
@@ -73,11 +73,11 @@ fun BrandMark(
                 }
             }
         }
-        Spacer(Modifier.width(9.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             name,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = colors.onBackground,
         )
     }
 }

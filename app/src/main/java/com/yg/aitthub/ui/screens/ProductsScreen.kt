@@ -1,315 +1,325 @@
 package com.yg.aitthub.ui.screens
 
+import android.text.format.DateFormat
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.App
+import com.yg.aitthub.audio.ProductPlaybackService
+import com.yg.aitthub.data.model.AppState
 import com.yg.aitthub.data.model.FinishedAudio
-import com.yg.aitthub.ui.components.BlackPill
-import com.yg.aitthub.ui.components.GhostPill
-import com.yg.aitthub.ui.components.GlassPanel
+import com.yg.aitthub.ui.components.BookCover
 import com.yg.aitthub.ui.components.LiquidBackdrop
-import com.yg.aitthub.ui.components.StaggerIn
-import com.yg.aitthub.ui.theme.MonoStyle
+import com.yg.aitthub.ui.theme.Motion
+import com.yg.aitthub.util.formatDuration
+import com.yg.aitthub.util.formatSize
 import kotlinx.coroutines.launch
 
-/**
- * 成品库页面。
- *
- * 交互：
- * - 单击某条 → 进入播放器页（连同整个队列）
- * - 长按某条 → 进入多选模式，勾选单个或多个
- * - 多选模式下点删除 → 确认弹窗 → 确认后才删
- */
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class ShelfFilter(val label: String) {
+    BOOKS("按书分组"), RECENT("最近生成"), DIALOGUE("对话播讲"), PREVIEW("试听")
+}
+
+private data class ShelfItem(
+    val audio: FinishedAudio,
+    val group: String,
+    val book: String,
+    val order: Int,
+    val chapter: String = "",
+) {
+    val playable get() = audio.fileName.endsWith(".wav", ignoreCase = true)
+}
+
+// 迁移后旧记录仍然存在，先按 ID 合并再排除回收站，防止已删除章节重新出现。
+private fun AppState.shelfItems(): List<ShelfItem> {
+    val legacy = products.associateBy { it.id }
+    val modern = finishedProducts.associateBy { it.id }
+    val trashed = trash.mapTo(mutableSetOf()) { it.productId }
+    val bookMap = books.associateBy { it.id }
+    val chapterMap = chapters.associateBy { it.id }
+    return buildList<ShelfItem> {
+        modern.values.forEach { p ->
+            if (p.trashedAt != null || p.id in trashed) return@forEach
+            val chapter = chapterMap[p.chapterId]
+            val old = legacy[p.id]
+            val audio = FinishedAudio(
+                id = p.id, title = p.title.ifBlank { chapter?.title ?: "未命名成品" },
+                text = chapter?.text?.takeIf { it.isNotBlank() } ?: old?.text ?: p.textPreview,
+                source = p.sourceTag.ifBlank { old?.source ?: "chapter" },
+                providerId = p.providerIds.firstOrNull().orEmpty(),
+                voiceName = p.voiceNames.joinToString("、").ifBlank { old?.voiceName.orEmpty() },
+                createdAt = p.createdAt, sizeBytes = p.sizeBytes, durationMs = p.durationMs,
+                fileName = p.fileName,
+            )
+            add(ShelfItem(audio, "book:${p.bookId}", bookMap[p.bookId]?.title ?: "未分组",
+                chapter?.order ?: Int.MAX_VALUE, chapter?.title.orEmpty()))
+        }
+        legacy.values.forEach { audio ->
+            if (audio.id !in modern && audio.id !in trashed) {
+                val source = if (audio.source == "dialogue") "对话播讲" else "试听"
+                add(ShelfItem(audio, "source:${audio.source}", source, Int.MAX_VALUE))
+            }
+        }
+    }.sortedByDescending { it.audio.createdAt }
+}
+
+/** 首页与成品库共用的可播放条目，按生成时间倒序。 */
+internal fun libraryTracks(st: AppState): List<FinishedAudio> =
+    st.shelfItems().filter { it.playable }.map { it.audio }
+
 @Composable
 fun ProductsScreen(nav: NavController) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as App
-    val st by app.repo.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-
-    val products = st.products
+    val state by app.repo.state.collectAsStateWithLifecycle()
     val player = app.productPlayer
-
-    // 多选模式
-    var selectMode by remember { mutableStateOf(false) }
-    var selected = remember { mutableStateOf<Set<String>>(emptySet()) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-
-    // 进入页面时清理孤儿文件
-    LaunchedEffect(Unit) { app.products.cleanOrphans() }
-
+    val current by player.current.collectAsStateWithLifecycle()
+    val playing by player.playing.collectAsStateWithLifecycle()
+    val preparing by player.preparing.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val shelf = remember(state.products, state.finishedProducts, state.books, state.chapters, state.trash) {
+        state.shelfItems()
+    }
+    var filter by rememberSaveable { mutableStateOf(ShelfFilter.BOOKS) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var pendingDelete by remember { mutableStateOf(emptySet<String>()) }
+    val listState = rememberLazyListState()
+    val groups = remember(shelf, filter, query) {
+        val term = query.trim()
+        val matches = shelf.filter { item ->
+            val audio = item.audio
+            val matchSource = when (filter) {
+                ShelfFilter.DIALOGUE -> audio.source == "dialogue"
+                ShelfFilter.PREVIEW -> audio.source == "preview"
+                else -> true
+            }
+            matchSource && (term.isEmpty() || audio.title.contains(term, true) ||
+                item.book.contains(term, true) || item.chapter.contains(term, true) ||
+                audio.voiceName.contains(term, true) || DateFormat.format("yyyy-MM-dd", audio.createdAt).contains(term))
+        }
+        if (filter == ShelfFilter.BOOKS) {
+            matches.groupBy { it.group }.mapValues { (_, rows) -> rows.sortedBy { it.order } }
+        } else matches.groupBy { DateFormat.format("yyyy-MM-dd", it.audio.createdAt).toString() }
+    }
+    val visible = remember(groups) { groups.values.flatten() }
+    val queue = remember(visible) { visible.filter { it.playable }.map { it.audio } }
+    fun finishSelection() {
+        selected = emptySet()
+        selecting = false
+    }
+    fun clearSearch() {
+        searching = false
+        query = ""
+    }
+    BackHandler(enabled = selecting || searching) {
+        if (selecting) finishSelection() else clearSearch()
+    }
+    LaunchedEffect(visible) {
+        if (selecting) {
+            selected = selected.intersect(visible.map { it.audio.id }.toSet())
+            if (visible.isEmpty()) finishSelection()
+        }
+    }
+    val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
         LiquidBackdrop()
-
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            // 顶栏
-            item {
-                StaggerIn(0) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = {
-                            if (selectMode) {
-                                selectMode = false
-                                selected.value = emptySet()
-                            } else {
-                                nav.popBackStack()
-                            }
-                        }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+        Column(Modifier.fillMaxSize().padding(horizontal = Motion.SCREEN_GUTTER.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selecting) {
+                    IconButton(onClick = ::finishSelection) { Icon(Icons.Default.Close, "退出多选") }
+                    Text("已选 ${selected.size} 项", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    val all = selected.size == visible.size
+                    TextButton(onClick = {
+                        selected = if (all) emptySet() else visible.mapTo(mutableSetOf()) { it.audio.id }
+                    }) { Text(if (all) "取消全选" else "全选") }
+                    IconButton(enabled = selected.isNotEmpty(), onClick = { pendingDelete = selected }) {
+                        Icon(Icons.Default.Delete, "删除所选", tint = if (selected.isEmpty()) colors.outline else colors.error)
+                    }
+                } else {
+                    Column(Modifier.weight(1f)) {
+                        Text("成品库", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        val total = remember(shelf) { shelf.sumOf { it.audio.durationMs.coerceAtLeast(0) } }
+                        Text("${shelf.size} 条成品" + if (total > 0) "  ·  ${formatDuration(total)}" else "",
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    if (shelf.isNotEmpty()) {
+                        IconButton(onClick = { if (searching) clearSearch() else searching = true }) {
+                            Icon(if (searching) Icons.Default.Close else Icons.Default.Search,
+                                if (searching) "关闭搜索" else "搜索成品")
                         }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (selectMode) "已选 ${selected.value.size} 项" else "成品库",
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                            Text(
-                                "${products.size} 条成品 · 长期保留",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (!selectMode && products.isNotEmpty()) {
-                            GhostPill(text = "多选", height = 36, onClick = { selectMode = true })
-                        }
+                        TextButton(enabled = visible.isNotEmpty(), onClick = { selecting = true }) { Text("多选") }
                     }
                 }
             }
-
-            // 空状态
-            if (products.isEmpty()) {
-                item {
-                    StaggerIn(1) {
-                        GlassPanel(padding = 28, corner = 24) {
-                            Text(
-                                "还没有成品",
-                                style = MaterialTheme.typography.titleMedium,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "试听或对话播讲后，成品会自动保存在这里",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+            if (shelf.isNotEmpty() && !selecting) {
+                if (searching) {
+                    OutlinedTextField(query, {
+                        query = it
+                        listState.requestScrollToItem(0)
+                    }, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape,
+                        placeholder = { Text("书名、章节、音色、日期") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Clear, "清空搜索")
+                            }
+                        })
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ShelfFilter.entries) { option ->
+                        FilterChip(selected = filter == option, onClick = {
+                            filter = option
+                            listState.requestScrollToItem(0)
+                        }, shape = CircleShape, label = { Text(option.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.primary, selectedLabelColor = colors.onPrimary,
+                                containerColor = colors.surfaceVariant.copy(alpha = .65f),
+                            ), border = null)
                     }
                 }
             }
-
-            // 列表
-            items(products, key = { it.id }) { p ->
-                ProductRow(
-                    product = p,
-                    selectMode = selectMode,
-                    checked = p.id in selected.value,
-                    onCheck = {
-                        selected.value = if (p.id in selected.value) {
-                            selected.value - p.id
-                        } else {
-                            selected.value + p.id
+            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = Motion.SCREEN_BOTTOM.dp)) {
+                if (visible.isEmpty()) item {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 42.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (shelf.isEmpty()) BookCover("成品库", Modifier.size(100.dp, 128.dp))
+                        else Icon(Icons.Default.Search, null, Modifier.size(40.dp), tint = colors.primary)
+                        Spacer(Modifier.height(16.dp))
+                        Text(if (shelf.isEmpty()) "还没有成品" else "没有匹配的成品", style = MaterialTheme.typography.titleMedium)
+                        if (shelf.isEmpty()) {
+                            Text("试听或对话播讲后，音频会自动保存到这里。", Modifier.padding(top = 6.dp),
+                                textAlign = TextAlign.Center, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        } else TextButton(onClick = { clearSearch(); filter = ShelfFilter.BOOKS }) { Text("查看全部") }
+                    }
+                }
+                groups.forEach { (group, rows) ->
+                    item(key = "heading:$group") {
+                        Row(Modifier.padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (filter == ShelfFilter.BOOKS) rows.first().book else group,
+                                Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${rows.size} 条", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                         }
-                    },
-                    onClick = {
-                        if (selectMode) {
-                            selected.value = if (p.id in selected.value) {
-                                selected.value - p.id
-                            } else {
-                                selected.value + p.id
-                            }
-                        } else {
-                            player.setQueue(products, products.indexOf(p))
-                            com.yg.aitthub.audio.ProductPlaybackService.start(ctx)
-                            nav.navigate("product_player")
+                    }
+                    items(rows, key = { "audio:${it.audio.id}" }) { item ->
+                        val audio = item.audio
+                        val active = current?.id == audio.id
+                        fun toggleSelection() {
+                            selecting = true
+                            selected = if (audio.id in selected) selected - audio.id else selected + audio.id
                         }
-                    },
-                    onLongClick = {
-                        selectMode = true
-                        selected.value = setOf(p.id)
-                    },
-                )
-            }
-
-            // 多选操作栏
-            if (selectMode && products.isNotEmpty()) {
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GhostPill(
-                            text = "全选",
-                            modifier = Modifier.weight(1f),
-                            onClick = { selected.value = products.map { it.id }.toSet() },
-                        )
-                        GhostPill(
-                            text = "取消",
-                            modifier = Modifier.weight(1f),
+                        ProductRow(item, selecting, audio.id in selected, active, playing, preparing,
+                            showBook = filter != ShelfFilter.BOOKS,
+                            onLongClick = ::toggleSelection,
                             onClick = {
-                                selectMode = false
-                                selected.value = emptySet()
-                            },
-                        )
-                        BlackPill(
-                            text = "删除 (${selected.value.size})",
-                            modifier = Modifier.weight(1f),
-                            enabled = selected.value.isNotEmpty(),
-                            height = 44,
-                            onClick = { showDeleteConfirm = true },
-                        )
+                                when {
+                                    selecting -> toggleSelection()
+                                    !item.playable -> Toast.makeText(ctx, "当前播放器仅支持 WAV 音频", Toast.LENGTH_SHORT).show()
+                                    else -> {
+                                        if (!active || player.queueSnapshot() != queue) {
+                                            player.setQueue(queue, queue.indexOfFirst { it.id == audio.id })
+                                        } else if (!playing && !preparing) player.play()
+                                        ProductPlaybackService.start(ctx)
+                                        nav.navigate("product_player") { launchSingleTop = true }
+                                    }
+                                }
+                            })
                     }
                 }
             }
         }
     }
-
-    // 删除确认弹窗
-    if (showDeleteConfirm) {
-        AlertDialog(
-            shape = MaterialTheme.shapes.large,
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("确认删除") },
-            text = {
-                Text(
-                    "确定删除选中的 ${selected.value.size} 条成品吗？\n\n" +
-                            "删除后无法恢复，音频文件会一并从设备中移除。"
-                )
-            },
+    if (pendingDelete.isNotEmpty()) {
+        AlertDialog(onDismissRequest = { pendingDelete = emptySet() },
+            title = { Text("删除 ${pendingDelete.size} 条成品？") },
+            text = { Text("选中的音频文件会从设备中永久移除，删除后无法恢复。") },
+            dismissButton = { TextButton(onClick = { pendingDelete = emptySet() }) { Text("取消") } },
             confirmButton = {
                 TextButton(onClick = {
-                    val ids = selected.value
+                    val ids = pendingDelete
+                    pendingDelete = emptySet()
+                    finishSelection()
                     scope.launch {
                         app.products.deleteMany(ids)
-                        // 若正在播放的曲目被删，停止播放
-                        if (player.current.value?.id in ids) player.stop()
+                        val removedCurrent = player.current.value?.id in ids
+                        player.removeFromQueue(ids)
+                        if (removedCurrent && player.current.value == null) ProductPlaybackService.stop(ctx)
                     }
-                    showDeleteConfirm = false
-                    selectMode = false
-                    selected.value = emptySet()
-                }) {
-                    Text("确认删除", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
-            },
-        )
+                }) { Text("确认删除", color = colors.error) }
+            })
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProductRow(
-    product: FinishedAudio,
-    selectMode: Boolean,
-    checked: Boolean,
-    onCheck: () -> Unit,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    item: ShelfItem, selecting: Boolean, checked: Boolean, active: Boolean, playing: Boolean,
+    preparing: Boolean, showBook: Boolean, onLongClick: () -> Unit, onClick: () -> Unit,
 ) {
-    GlassPanel(padding = 14, corner = 20, strong = checked) {
-        Row(
-            Modifier.combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selectMode) {
-                androidx.compose.material3.Checkbox(
-                    checked = checked,
-                    onCheckedChange = { onCheck() },
-                )
-                Spacer(Modifier.width(8.dp))
-            } else {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .background(
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
-                            CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.PlayArrow, null,
-                        Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-            }
-
-            Column(Modifier.weight(1f)) {
-                Text(
-                    product.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(3.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        com.yg.aitthub.util.formatDuration(product.durationMs),
-                        style = MonoStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        if (product.source == "dialogue") "对话播讲" else "试听",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        com.yg.aitthub.util.formatSize(product.sizeBytes),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    val audio = item.audio
+    val colors = MaterialTheme.colorScheme
+    val status = when {
+        !item.playable -> "暂不支持播放"
+        !active -> ""
+        preparing -> "准备中"
+        playing -> "播放中"
+        else -> "已暂停"
+    }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .background(colors.primary.copy(alpha = if (checked || (active && !selecting)) .10f else 0f))
+        .semantics { stateDescription = if (selecting) (if (checked) "已选" else "未选") else status }
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick,
+            onLongClickLabel = if (selecting) "切换选择" else "多选")
+        .padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        BookCover(audio.title, Modifier.size(56.dp, 72.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(audio.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (active) colors.primary else colors.onSurface)
+            val details = listOfNotNull(if (showBook) item.book else null,
+                item.chapter.takeIf { it.isNotBlank() && it != audio.title }, audio.voiceName.takeIf { it.isNotBlank() },
+                status.takeIf { it.isNotEmpty() }).joinToString(" · ")
+            if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${formatDuration(audio.durationMs)} · ${formatSize(audio.sizeBytes)} · ${DateFormat.format("MM/dd HH:mm", audio.createdAt)}",
+                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            when {
+                selecting -> Checkbox(checked, onCheckedChange = null)
+                !item.playable -> Text(audio.fileName.substringAfterLast('.').uppercase(), style = MaterialTheme.typography.labelSmall)
+                else -> Icon(if (active && playing) Icons.Default.Equalizer else Icons.Default.PlayArrow,
+                    null, Modifier.size(34.dp).background(if (active) colors.primary else colors.surfaceVariant, CircleShape).padding(6.dp),
+                    tint = if (active) colors.onPrimary else colors.onSurfaceVariant)
             }
         }
     }

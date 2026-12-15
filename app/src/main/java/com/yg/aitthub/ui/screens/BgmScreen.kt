@@ -27,7 +27,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,52 +39,91 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.audio.MusicPlayer
 import com.yg.aitthub.data.io.MusicImporter
+import com.yg.aitthub.data.model.BgmConfig
+import com.yg.aitthub.data.model.PlayMode
 import com.yg.aitthub.ui.components.AppScreenContentPadding
 import com.yg.aitthub.ui.components.BlackPill
 import com.yg.aitthub.ui.components.GhostPill
+import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.GlowBackground
-import com.yg.aitthub.ui.components.StaggerIn
-import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.GlowBlue
 import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowViolet
 import com.yg.aitthub.ui.theme.MonoStyle
 import kotlinx.coroutines.launch
 
+/** 音乐池面板的可保存状态：切换素材页分段时不丢。 */
+internal class BgmPanelState(
+    val modeKey: MutableState<String>,
+    val enabled: MutableState<Boolean>,
+    val volume: MutableState<Float>,
+    val fadeMs: MutableState<Int>,
+    val repeat: MutableState<Int>,
+    val renamingId: MutableState<String>,
+    val renameInput: MutableState<String>,
+)
+
+@Composable
+internal fun rememberBgmPanelState(base: BgmConfig): BgmPanelState {
+    val modeKey = rememberSaveable { mutableStateOf(base.modeKey) }
+    val enabled = rememberSaveable { mutableStateOf(base.enabled) }
+    val volume = rememberSaveable { mutableStateOf(base.bgmVolume) }
+    val fadeMs = rememberSaveable { mutableStateOf(base.fadeMs) }
+    val repeat = rememberSaveable { mutableStateOf(base.singleRepeat) }
+    val renamingId = rememberSaveable { mutableStateOf("") }
+    val renameInput = rememberSaveable { mutableStateOf("") }
+    return remember(modeKey, enabled, volume, fadeMs, repeat, renamingId, renameInput) {
+        BgmPanelState(modeKey, enabled, volume, fadeMs, repeat, renamingId, renameInput)
+    }
+}
+
 /**
- * 背景音乐 —— 主功能页。
- *
- * 页面按功能层级组织：
- * 1. 背景音乐总开关与音量（这是核心功能）
- * 2. 曲库：为背景音乐提供素材（这是功能的一个方面）
- * 3. 独立播放控制：试听曲库里的歌
+ * 背景音乐 —— 独立路由入口，签名保持不变。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BgmScreen(nav: NavController) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as com.yg.aitthub.App
-    val vm = rememberMainViewModel()
-    val st by vm.state.collectAsStateWithLifecycle()
+    val st by app.repo.state.collectAsStateWithLifecycle()
+    val panelState = rememberBgmPanelState(st.bgm.config)
+    BgmPanel(nav, embedded = false, state = panelState)
+}
+
+/**
+ * 音乐池内容。
+ *
+ * embedded=true 时供素材页内嵌：不画标题/返回键与动态背景，主界面已处理系统栏。
+ * embedded=false 时保留独立 bgm 路由的完整页面外观。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BgmPanel(nav: NavController, embedded: Boolean, state: BgmPanelState) {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as com.yg.aitthub.App
+    val st by app.repo.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     val player = remember { MusicPlayer(ctx) }
@@ -94,11 +136,22 @@ fun BgmScreen(nav: NavController) {
     }
 
     val library = st.bgm
-    var mode by remember { mutableStateOf(library.config.mode) }
-    var bgmEnabled by remember { mutableStateOf(library.config.enabled) }
-    var bgmVolume by remember { mutableStateOf(library.config.bgmVolume) }
+    val mode = PlayMode.fromKey(state.modeKey.value)
 
-    // 文件选择
+    fun persistConfig() {
+        scope.launch {
+            app.repo.saveBgm(
+                library.config.copy(
+                    enabled = state.enabled.value,
+                    bgmVolume = state.volume.value,
+                    modeKey = state.modeKey.value,
+                    fadeMs = state.fadeMs.value.coerceIn(0, 5000),
+                    singleRepeat = state.repeat.value.coerceIn(0, 99),
+                )
+            )
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -111,16 +164,15 @@ fun BgmScreen(nav: NavController) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        GlowBackground()
+        if (!embedded) GlowBackground()
 
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = AppScreenContentPadding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 顶栏
-            item {
-                StaggerIn(0) {
+            if (!embedded) {
+                item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { player.stop(); nav.popBackStack() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
@@ -133,187 +185,235 @@ fun BgmScreen(nav: NavController) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        GhostPill(
-                            text = "添加",
-                            height = 36,
-                            onClick = { picker.launch(MusicImporter.MIME_FILTER) },
-                        )
                     }
                 }
             }
 
-            // 背景音乐
             item {
-                StaggerIn(3) {
-                    GlassPanel(padding = 18, corner = 22) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostPill(
+                        text = "导入音乐",
+                        height = 40,
+                        onClick = { picker.launch(MusicImporter.MIME_FILTER) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    BlackPill(
+                        text = "全部播放",
+                        height = 40,
+                        enabled = library.tracks.isNotEmpty(),
+                        onClick = { player.playPool(library.tracks, mode, volume = state.volume.value) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            item {
+                GlassPanel(padding = 18, corner = 22) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "朗读时垫背景音乐",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "仅在 App 内播放时有效",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.enabled.value,
+                            onCheckedChange = {
+                                state.enabled.value = it
+                                persistConfig()
+                            },
+                        )
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text("播放模式", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PlayMode.entries.forEach { m ->
+                            FilterChip(
+                                selected = mode == m,
+                                onClick = {
+                                    state.modeKey.value = m.key
+                                    persistConfig()
+                                },
+                                label = { Text(m.label, style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+                                ),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "背景音量 ${(state.volume.value * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Slider(
+                        value = state.volume.value,
+                        onValueChange = { state.volume.value = it },
+                        valueRange = 0f..1f,
+                        onValueChangeFinished = { persistConfig() },
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
+                        ),
+                    )
+
+                    Text(
+                        "淡入淡出 ${state.fadeMs.value}ms",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Slider(
+                        value = state.fadeMs.value.toFloat(),
+                        onValueChange = { state.fadeMs.value = it.toInt().coerceIn(0, 5000) },
+                        valueRange = 0f..5000f,
+                        onValueChangeFinished = { persistConfig() },
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
+                        ),
+                    )
+
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "单曲循环次数",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = {
+                            state.repeat.value = (state.repeat.value + 1).coerceAtMost(99)
+                            persistConfig()
+                        }) { Text("＋") }
+                        Text(
+                            if (state.repeat.value == 0) "无限" else "${state.repeat.value} 次",
+                            style = MonoStyle,
+                        )
+                        IconButton(onClick = {
+                            state.repeat.value = (state.repeat.value - 1).coerceAtLeast(0)
+                            persistConfig()
+                        }) { Text("－") }
+                    }
+
+                    Text(
+                        "系统 TTS 引擎朗读时音频由系统播放，无法混音。背景音乐只在「音乐池播放」与「对话播讲」时生效。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            item {
+                GlassPanel(padding = 20, corner = 26, strong = current != null) {
+                    if (current == null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(44.dp)
+                                    .background(
+                                        GlowViolet.copy(alpha = 0.2f),
+                                        RoundedCornerShape(14.dp),
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Filled.LibraryMusic, null,
+                                    Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "朗读时垫背景音乐",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    "未在播放",
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Medium,
                                 )
-                                Spacer(Modifier.height(3.dp))
                                 Text(
-                                    "仅在 App 内播放时有效",
+                                    if (library.tracks.isEmpty()) "先添加音乐文件"
+                                    else "点下方曲目开始播放",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Switch(
-                                checked = bgmEnabled,
-                                onCheckedChange = {
-                                    bgmEnabled = it
-                                    scope.launch {
-                                        app.repo.saveBgm(
-                                            library.config.copy(enabled = it, modeKey = mode.key)
-                                        )
-                                    }
-                                },
-                            )
                         }
+                    } else {
+                        Text(
+                            current!!.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${current!!.durationText} · ${MusicImporter.formatSize(current!!.sizeBytes)}",
+                            style = MonoStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
 
-                        if (bgmEnabled) {
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                "背景音量 ${(bgmVolume * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Slider(
-                                value = bgmVolume,
-                                onValueChange = { bgmVolume = it },
-                                valueRange = 0f..1f,
-                                onValueChangeFinished = {
-                                    scope.launch {
-                                        app.repo.saveBgm(
-                                            library.config.copy(bgmVolume = bgmVolume, modeKey = mode.key)
-                                        )
-                                    }
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                                    inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-                                ),
-                            )
-                            Text(
-                                "系统 TTS 引擎朗读时音频由系统播放，无法混音。背景音乐只在「音乐池播放」与「对话播讲」时生效。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(3.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        )
 
-            // 播放器
-            item {
-                StaggerIn(1) {
-                    GlassPanel(padding = 20, corner = 26, strong = current != null) {
-                        if (current == null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(44.dp)
-                                        .background(
-                                            GlowViolet.copy(alpha = 0.2f),
-                                            RoundedCornerShape(14.dp),
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.Filled.LibraryMusic, null,
-                                        Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "未在播放",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Text(
-                                        if (library.tracks.isEmpty()) "先添加音乐文件"
-                                        else "点下方曲目开始播放",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { player.previous() }) {
+                                Icon(Icons.Filled.SkipPrevious, "上一首")
                             }
-                        } else {
-                            Text(
-                                current!!.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "${current!!.durationText} · ${MusicImporter.formatSize(current!!.sizeBytes)}",
-                                style = MonoStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-
-                            Spacer(Modifier.height(12.dp))
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.fillMaxWidth().height(3.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                            )
-
-                            Spacer(Modifier.height(12.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            IconButton(
+                                onClick = { player.toggle() },
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
                             ) {
-                                IconButton(onClick = { player.previous() }) {
-                                    Icon(Icons.Filled.SkipPrevious, "上一首")
-                                }
-                                IconButton(
-                                    onClick = { player.toggle() },
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .background(MaterialTheme.colorScheme.primary, CircleShape),
-                                ) {
-                                    Icon(
-                                        if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                        if (playing) "暂停" else "播放",
-                                        Modifier.size(24.dp),
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                    )
-                                }
-                                IconButton(onClick = { player.next() }) {
-                                    Icon(Icons.Filled.SkipNext, "下一首")
-                                }
-                                Spacer(Modifier.weight(1f))
-                                IconButton(onClick = { player.stop() }) {
-                                    Icon(Icons.Filled.Stop, "停止")
-                                }
+                                Icon(
+                                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    if (playing) "暂停" else "播放",
+                                    Modifier.size(24.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                            IconButton(onClick = { player.next() }) {
+                                Icon(Icons.Filled.SkipNext, "下一首")
+                            }
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = { player.stop() }) {
+                                Icon(Icons.Filled.Stop, "停止")
                             }
                         }
                     }
                 }
             }
 
-            // 曲目列表
             item { GlassSection("曲库素材 · ${library.tracks.size} 首") }
 
             if (library.tracks.isEmpty()) {
                 item {
-                    StaggerIn(4) {
-                        GlassPanel(padding = 24, corner = 22) {
-                            Text(
-                                "曲库是空的",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "从本地添加音频素材\n支持 mp3 / m4a / flac / wav / ogg",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    GlassPanel(padding = 24, corner = 22) {
+                        Text("曲库是空的", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "点上方「导入音乐」添加本地音频\n支持 mp3 / m4a / flac / wav / ogg",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             } else {
@@ -322,7 +422,12 @@ fun BgmScreen(nav: NavController) {
                     GlassPanel(
                         onClick = {
                             val idx = library.tracks.indexOf(track)
-                            player.playPool(library.tracks, mode, startAt = idx, volume = 0.8f)
+                            player.playPool(
+                                library.tracks,
+                                mode,
+                                startAt = idx,
+                                volume = state.volume.value,
+                            )
                         },
                         padding = 12,
                         corner = 18,
@@ -352,6 +457,8 @@ fun BgmScreen(nav: NavController) {
                                     track.title,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     listOfNotNull(
@@ -362,9 +469,11 @@ fun BgmScreen(nav: NavController) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(
-                                onClick = { scope.launch { app.repo.removeTrack(track.id) } },
-                            ) {
+                            IconButton(onClick = {
+                                state.renamingId.value = track.id
+                                state.renameInput.value = track.title
+                            }) { Text("改名", style = MaterialTheme.typography.labelSmall) }
+                            IconButton(onClick = { scope.launch { app.repo.removeTrack(track.id) } }) {
                                 Icon(
                                     Icons.Filled.Delete, "移除",
                                     Modifier.size(16.dp),
@@ -378,29 +487,48 @@ fun BgmScreen(nav: NavController) {
 
             if (library.tracks.isNotEmpty()) {
                 item {
-                    StaggerIn(20) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            BlackPill(
-                                text = "全部播放",
-                                onClick = {
-                                    player.playPool(library.tracks, mode, volume = 0.8f)
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            GhostPill(
-                                text = "清空",
-                                onClick = {
-                                    player.stop()
-                                    scope.launch { app.repo.clearTracks() }
-                                },
-                            )
-                        }
-                    }
+                    GhostPill(
+                        text = "清空曲库",
+                        height = 40,
+                        onClick = {
+                            player.stop()
+                            scope.launch { app.repo.clearTracks() }
+                        },
+                    )
                 }
             }
 
             item { Spacer(Modifier.height(20.dp)) }
         }
+    }
+
+    val renamingTrack = library.tracks.firstOrNull { it.id == state.renamingId.value }
+    if (renamingTrack != null) {
+        AlertDialog(
+            shape = MaterialTheme.shapes.large,
+            onDismissRequest = { state.renamingId.value = "" },
+            title = { Text("重命名曲目") },
+            text = {
+                GlassField(
+                    value = state.renameInput.value,
+                    onValueChange = { state.renameInput.value = it },
+                    placeholder = "曲目标题",
+                    label = "标题",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val title = state.renameInput.value.trim().ifBlank { renamingTrack.title }
+                    scope.launch {
+                        app.repo.renameTrack(renamingTrack.id, title)
+                    }
+                    state.renamingId.value = ""
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.renamingId.value = "" }) { Text("取消") }
+            },
+        )
     }
 }
 

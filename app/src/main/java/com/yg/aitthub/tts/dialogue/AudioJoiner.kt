@@ -40,15 +40,16 @@ object AudioJoiner {
         val pcmParts = mutableListOf<ByteArray>()
         val rates = mutableListOf<Int>()
 
-        for (seg in segments) {
+        for ((index, seg) in segments.withIndex()) {
             val mime = seg.mimeType.lowercase()
             when {
                 mime.contains("wav") || mime.contains("pcm") -> {
                     val info = extractPcm(seg.bytes, mime)
-                    if (info != null) {
-                        pcmParts += info.first
-                        rates += info.second
-                    }
+                    if (info == null || info.first.isEmpty()) return Result.failure(
+                        IllegalStateException("第 ${index + 1} 段音频损坏或没有 PCM 数据"),
+                    )
+                    pcmParts += info.first
+                    rates += info.second
                 }
                 else -> {
                     // mp3/aac/opus 等压缩格式不能直接拼

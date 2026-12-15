@@ -32,7 +32,7 @@ import com.yg.aitthub.data.model.VoiceSettings
 fun rememberMainViewModel(): MainViewModel {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as App
-    return viewModel(factory = object : ViewModelProvider.Factory {
+    return viewModel(viewModelStoreOwner = ctx as androidx.activity.ComponentActivity, factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(app) as T
     })

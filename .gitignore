@@ -12,3 +12,4 @@ captures/
 *.keystore
 *.jks
 keystore.properties
+docs/HANDOFF_SUMMARY.md

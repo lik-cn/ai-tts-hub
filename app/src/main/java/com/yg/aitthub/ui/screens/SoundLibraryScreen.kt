@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -32,59 +33,97 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.yg.aitthub.data.io.MusicImporter
+import com.yg.aitthub.data.io.SoundPackImporter
 import com.yg.aitthub.data.model.SoundEffect
+import com.yg.aitthub.data.model.SoundEffectV2
 import com.yg.aitthub.ui.components.AppScreenContentPadding
+import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlowBackground
-import com.yg.aitthub.ui.components.StaggerIn
-import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.GlowCyan
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+/** 音效池面板的可保存状态。 */
+internal class SoundPanelState(
+    val query: MutableState<String>,
+    val category: MutableState<String>,
+    val editingId: MutableState<String>,
+    val editName: MutableState<String>,
+    val editCategory: MutableState<String>,
+    val editTags: MutableState<String>,
+    val editHint: MutableState<String>,
+    val editingV2: MutableState<Boolean>,
+)
+
+@Composable
+internal fun rememberSoundPanelState(): SoundPanelState {
+    val query = rememberSaveable { mutableStateOf("") }
+    val category = rememberSaveable { mutableStateOf("") }
+    val editingId = rememberSaveable { mutableStateOf("") }
+    val editName = rememberSaveable { mutableStateOf("") }
+    val editCategory = rememberSaveable { mutableStateOf("") }
+    val editTags = rememberSaveable { mutableStateOf("") }
+    val editHint = rememberSaveable { mutableStateOf("") }
+    val editingV2 = rememberSaveable { mutableStateOf(false) }
+    return remember(query, category, editingId, editName, editCategory, editTags, editHint, editingV2) {
+        SoundPanelState(query, category, editingId, editName, editCategory, editTags, editHint, editingV2)
+    }
+}
+
 /**
- * 音效库：本地音频文件导入。
- *
- * 不再从 MultiTTS 转发器拉取音效——那些音效靠特殊信号触发，
- * 通过 /forward 传文本只会得到朗读，没法用。
- * 现在直接导入本地音频文件，用 MediaPlayer 播放。
- * 试听、朗读、对话播讲里都能用。
+ * 音效库 —— 独立路由入口，签名保持不变。
  */
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SoundLibraryScreen(nav: NavController) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as com.yg.aitthub.App
-    val vm = rememberMainViewModel()
+    val state = rememberSoundPanelState()
+    SoundPanel(nav, embedded = false, state = state)
+}
+
+/**
+ * 音效池内容。
+ *
+ * embedded=true 时供素材页内嵌：不画标题/返回键与动态背景，保留搜索、分类、导入、试听、
+ * 重命名、标签、AI 备注、删除；V2 字段经 repo 双写 API 保存，不碰仓储内部。
+ */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun SoundPanel(nav: NavController, embedded: Boolean, state: SoundPanelState) {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as com.yg.aitthub.App
     val st by app.repo.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    // 页面局部提示通道：替代原先的 Toast.makeText（Composable 内不直接弹 Toast）。
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // 文件选择：音频文件
-    // 单个音频文件导入
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
-                val tracks = com.yg.aitthub.data.io.MusicImporter.import(ctx, uris)
-                val effects = tracks.map { t ->
+                val tracks = MusicImporter.import(ctx, uris)
+                val imported = tracks.map { t ->
                     SoundEffect(
                         id = UUID.randomUUID().toString(),
                         uri = t.uri,
@@ -94,20 +133,21 @@ fun SoundLibraryScreen(nav: NavController) {
                         sizeBytes = t.sizeBytes,
                     )
                 }
-                effects.forEach { app.repo.addSoundEffect(it) }
+                app.repo.replaceSoundEffects(app.repo.stateSnapshot().soundEffects + imported)
             }
         }
     }
 
-    // zip 音效包批量导入
     val packPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             scope.launch {
                 try {
-                    val result = com.yg.aitthub.data.io.SoundPackImporter.import(ctx, uri)
-                    result.effects.forEach { app.repo.addSoundEffect(it) }
+                    val result = SoundPackImporter.import(ctx, uri)
+                    app.repo.replaceSoundEffects(
+                        app.repo.stateSnapshot().soundEffects + result.effects
+                    )
                     snackbarHostState.showSnackbar(
                         "已导入 ${result.total} 个音效" + if (result.skipped > 0) "，跳过 ${result.skipped}" else ""
                     )
@@ -124,18 +164,13 @@ fun SoundLibraryScreen(nav: NavController) {
         onDispose { runCatching { player.release() } }
     }
 
-    var query by remember { mutableStateOf("") }
-    var categoryFilter by remember { mutableStateOf<String?>(null) }
-    var editingCategory by remember { mutableStateOf<SoundEffect?>(null) }
-    var categoryInput by remember { mutableStateOf("") }
-
     val effects = st.soundEffects
+    val effectV2 = st.soundPool.associateBy { it.id }
     val categories = effects.mapNotNull { it.category }.distinct().sorted()
-
     val filtered = effects.filter { e ->
-        (query.isBlank() || e.name.contains(query, true) ||
-                (e.category?.contains(query, true) == true)) &&
-                (categoryFilter == null || e.category == categoryFilter)
+        (state.query.value.isBlank() || e.name.contains(state.query.value, true) ||
+                (e.category?.contains(state.query.value, true) == true)) &&
+                (state.category.value.isEmpty() || e.category == state.category.value)
     }
 
     fun stopPlayback() {
@@ -157,10 +192,8 @@ fun SoundLibraryScreen(nav: NavController) {
                 android.net.Uri.parse(effect.uri)
             }
             player.setDataSource(ctx, sourceUri)
-            // 先设监听再 start，避免极短音效的竞态
             player.setOnCompletionListener { playingId = null }
             player.setOnErrorListener { _, _, _ -> stopPlayback(); true }
-            // 异步准备，避免阻塞主线程
             player.prepareAsync()
             player.setOnPreparedListener { it.start() }
             playingId = effect.id
@@ -168,15 +201,15 @@ fun SoundLibraryScreen(nav: NavController) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        GlowBackground()
+        if (!embedded) GlowBackground()
 
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = AppScreenContentPadding,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item {
-                StaggerIn(0) {
+            if (!embedded) {
+                item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { nav.popBackStack() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
@@ -189,59 +222,65 @@ fun SoundLibraryScreen(nav: NavController) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = {
-                            packPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
-                        }) {
-                            Text("包", style = MaterialTheme.typography.labelSmall)
-                        }
-                        IconButton(onClick = {
-                            picker.launch(com.yg.aitthub.data.io.MusicImporter.MIME_FILTER)
-                        }) {
-                            Icon(Icons.Filled.Add, "导入音效")
-                        }
                     }
                 }
             }
 
             item {
-                StaggerIn(1) {
-                    GlassPanel(padding = 16, corner = 20) {
-                        Text(
-                            "导入本地音频文件作为音效。可用于试听、朗读和对话播讲。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostPill(
+                        text = "导入文件",
+                        height = 40,
+                        onClick = { picker.launch(MusicImporter.MIME_FILTER) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostPill(
+                        text = "导入音效包",
+                        height = 40,
+                        onClick = {
+                            packPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
 
             item {
                 GlassField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = "搜索音效名称/分类",
+                    value = state.query.value,
+                    onValueChange = { state.query.value = it },
+                    placeholder = "搜索音效名称/分类/标签",
                 )
             }
 
-            if (categories.size > 1) {
+            if (categories.isNotEmpty()) {
                 item {
                     androidx.compose.foundation.layout.FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         FilterChip(
-                            selected = categoryFilter == null,
-                            onClick = { categoryFilter = null },
+                            selected = state.category.value.isEmpty(),
+                            onClick = { state.category.value = "" },
                             label = { Text("全部", style = MaterialTheme.typography.labelSmall) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
                             ),
                         )
-                        categories.take(10).forEach { cat ->
+                        categories.forEach { cat ->
                             FilterChip(
-                                selected = categoryFilter == cat,
-                                onClick = { categoryFilter = if (categoryFilter == cat) null else cat },
-                                label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                                selected = state.category.value == cat,
+                                onClick = {
+                                    state.category.value = if (state.category.value == cat) "" else cat
+                                },
+                                label = {
+                                    Text(
+                                        cat,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
                                 ),
@@ -254,10 +293,22 @@ fun SoundLibraryScreen(nav: NavController) {
             if (effects.isEmpty()) {
                 item {
                     GlassPanel(padding = 24, corner = 22) {
-                        Text("音效库是空的", style = MaterialTheme.typography.titleMedium)
+                        Text("音效池是空的", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "右上角 + 导入单个音频，或点「包」批量导入 MultiTTS 音效 zip",
+                            "点「导入文件」添加单个音频，或点「导入音效包」批量导入 MultiTTS zip",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else if (filtered.isEmpty()) {
+                item {
+                    GlassPanel(padding = 24, corner = 22) {
+                        Text("没有匹配的音效", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "换个关键词，或点「全部」清除分类筛选",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -265,6 +316,15 @@ fun SoundLibraryScreen(nav: NavController) {
                 }
             } else {
                 items(filtered, key = { it.id }) { effect ->
+                    val v2 = effectV2[effect.id]
+                    val meta = listOfNotNull(
+                        effect.category,
+                        v2?.tags?.takeIf { it.isNotEmpty() }?.joinToString(" / "),
+                        effect.durationMs.takeIf { it > 0 }?.let {
+                            "${it / 1000}s"
+                        },
+                        MusicImporter.formatSize(effect.sizeBytes).takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
                     GlassPanel(padding = 12, corner = 18) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -286,14 +346,15 @@ fun SoundLibraryScreen(nav: NavController) {
                                     effect.name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    listOfNotNull(
-                                        effect.category,
-                                        com.yg.aitthub.data.io.MusicImporter.formatSize(effect.sizeBytes).takeIf { it.isNotBlank() },
-                                    ).joinToString(" · "),
+                                    meta,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             IconButton(onClick = { play(effect) }) {
@@ -304,14 +365,19 @@ fun SoundLibraryScreen(nav: NavController) {
                                 )
                             }
                             IconButton(onClick = {
-                                editingCategory = effect
-                                categoryInput = effect.category ?: ""
-                            }) {
-                                Text("分类", style = MaterialTheme.typography.labelSmall)
-                            }
+                                state.editingId.value = effect.id
+                                state.editingV2.value = false
+                                state.editName.value = effect.name
+                                state.editCategory.value = effect.category ?: ""
+                                state.editTags.value = v2?.tags?.joinToString(" / ") ?: ""
+                                state.editHint.value = v2?.aiHint ?: ""
+                            }) { Text("编辑", style = MaterialTheme.typography.labelSmall) }
                             IconButton(onClick = {
                                 if (playingId == effect.id) stopPlayback()
-                                scope.launch { app.repo.removeSoundEffect(effect.id) }
+                                scope.launch {
+                                    app.repo.removeSoundEffect(effect.id)
+                                    app.repo.removeSoundEffectV2(effect.id)
+                                }
                             }) {
                                 Icon(
                                     Icons.Filled.Delete, "删除",
@@ -333,30 +399,76 @@ fun SoundLibraryScreen(nav: NavController) {
         )
     }
 
-    editingCategory?.let { effect ->
-        androidx.compose.material3.AlertDialog(
-            shape = MaterialTheme.shapes.large,
-            onDismissRequest = { editingCategory = null },
-            title = { Text("设置分类") },
-            text = {
-                GlassField(
-                    value = categoryInput,
-                    onValueChange = { categoryInput = it },
-                    placeholder = "如：天气 / 打斗 / 环境",
-                    label = "分类名",
-                )
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    scope.launch {
-                        app.repo.updateSoundEffect(effect.copy(category = categoryInput.trim().takeIf { it.isNotBlank() }))
-                        editingCategory = null
+    if (state.editingId.value.isNotBlank()) {
+        val effect = effects.firstOrNull { it.id == state.editingId.value }
+        if (effect != null) {
+            AlertDialog(
+                shape = MaterialTheme.shapes.large,
+                onDismissRequest = { state.editingId.value = "" },
+                title = { Text("编辑音效") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassField(
+                            value = state.editName.value,
+                            onValueChange = { state.editName.value = it },
+                            placeholder = "音效名称",
+                            label = "名称",
+                        )
+                        GlassField(
+                            value = state.editCategory.value,
+                            onValueChange = { state.editCategory.value = it },
+                            placeholder = "如：天气 / 打斗 / 环境",
+                            label = "分类",
+                        )
+                        GlassField(
+                            value = state.editTags.value,
+                            onValueChange = { state.editTags.value = it },
+                            placeholder = "用 / 分隔多个标签",
+                            label = "标签",
+                        )
+                        GlassField(
+                            value = state.editHint.value,
+                            onValueChange = { state.editHint.value = it },
+                            placeholder = "告诉 AI 什么场景适合用它",
+                            label = "AI 挑选备注",
+                        )
+                        TextButton(onClick = { state.editingV2.value = !state.editingV2.value }) {
+                            Text(if (state.editingV2.value) "编辑 V2 元数据" else "编辑基础信息")
+                        }
                     }
-                }) { Text("保存") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { editingCategory = null }) { Text("取消") }
-            },
-        )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val name = state.editName.value.trim().ifBlank { effect.name }
+                        val cat = state.editCategory.value.trim().ifBlank { effect.category }
+                        scope.launch {
+                            app.repo.updateSoundEffect(effect.copy(name = name, category = cat))
+                            val base = st.soundPool.firstOrNull { it.id == effect.id }
+                                ?: SoundEffectV2(
+                                    id = effect.id,
+                                    name = name,
+                                    category = cat ?: "未分类",
+                                    uri = effect.uri,
+                                    durationMs = effect.durationMs,
+                                    sizeBytes = effect.sizeBytes,
+                                )
+                            app.repo.upsertSoundEffectV2(
+                                base.copy(
+                                    name = name,
+                                    category = cat ?: "未分类",
+                                    tags = state.editTags.value.split("/")
+                                        .map { it.trim() }.filter { it.isNotEmpty() },
+                                    aiHint = state.editHint.value.trim(),
+                                )
+                            )
+                            state.editingId.value = ""
+                        }
+                    }) { Text("保存") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { state.editingId.value = "" }) { Text("取消") }
+                },
+            )
+        }
     }
 }

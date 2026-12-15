@@ -1,5 +1,7 @@
 package com.yg.aitthub.ui.screens
 
+import com.yg.aitthub.ui.navigateTab
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -171,13 +173,13 @@ fun RolePoolScreen(nav: NavController) {
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 GhostPill(
-                                    text = "用于对话",
+                                    text = "用于演播",
                                     height = 36,
                                     onClick = {
                                         scope.launch {
                                             // 保存完成后再导航，避免对话页读到旧的选中池
                                             app.repo.saveSelectedRolePool(pool.id)
-                                            nav.navigate("dialogue")
+                                            if (!nav.popBackStack("dialogue", false)) nav.navigateTab("dialogue")
                                         }
                                     },
                                     modifier = Modifier.weight(1f),

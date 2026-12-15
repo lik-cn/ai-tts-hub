@@ -14,15 +14,14 @@ import com.yg.aitthub.tts.core.TtsParams
  * 合成门面：把「配置 + 音色 + 参数」解析成 Provider 调用，
  * 统一处理缓存、并发限流、密钥注入。
  *
- * UI、试听页、本地 HTTP 服务全部走这里，保证三条路径行为一致
- * （这正是验收标准要求的「试听确认后，Legado 用同样参数朗读」）。
+ * UI、试听与有声书制作全部走这里，保证各路径的参数解析与合成行为一致。
  */
 class TtsEngine(
     private val repo: ConfigRepository,
     private val cache: AudioCache,
 ) {
 
-    /** 并发上限。初始 4；由 TtsServerService 启动时按 ServerConfig 同步 */
+    /** 并发上限，初始 4；由 setConcurrency 动态调整 */
     @Volatile
     private var concurrencyLimit = 4
 
@@ -107,26 +106,34 @@ class TtsEngine(
 
         val provider = providerOf(config)
         val ctx = contextOf(config)
-        if (providerOf(config).capabilities.needsApiKey && ctx.apiKey.isBlank()) {
+        if (provider.capabilities.needsApiKey && ctx.apiKey.isBlank()) {
             throw TtsError.Auth("该配置未填写 API Key")
         }
 
-        val cacheKey = cache.keyOf(
-            config.providerId, config.baseUrl, config.model,
-            params.voiceId, text,
-            params.speed.toString(), params.pitch.toString(), params.volume.toString(),
-            params.emotion?.key ?: "-",
-            params.emotionIntensity?.toString() ?: "-",
-            params.instructions ?: "-",
-            params.extras.toSortedMap().entries.joinToString(";") { "${it.key}=${it.value}" },
-        )
+        // 缓存开关与容量上限统一来自制作默认参数（§2.8）。
+        // useCache=false（试听）始终绕过缓存，不受 cacheEnabled 影响。
+        val defaults = repo.stateSnapshot().productionDefaults
+        cache.setLimitMb(defaults.cacheMaxMb)
+        val cacheAllowed = useCache && defaults.cacheEnabled
 
-        if (useCache) {
+        val cacheKey = if (cacheAllowed) {
+            cache.keyOf(
+                config.providerId, config.baseUrl, config.model,
+                params.voiceId, text,
+                params.speed.toString(), params.pitch.toString(), params.volume.toString(),
+                params.emotion?.key ?: "-",
+                params.emotionIntensity?.toString() ?: "-",
+                params.instructions ?: "-",
+                params.extras.toSortedMap().entries.joinToString(";") { "${it.key}=${it.value}" },
+            )
+        } else null
+
+        if (cacheKey != null) {
             cache.get(cacheKey)?.let { return@withLimit it }
         }
 
         val audio = provider.synthesize(ctx, text, params)
-        if (useCache) cache.put(cacheKey, audio)
+        if (cacheKey != null) cache.put(cacheKey, audio)
         audio
     }
 

@@ -1,6 +1,7 @@
 package com.yg.aitthub.audio
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import com.yg.aitthub.data.model.FinishedAudio
@@ -77,6 +78,53 @@ class ProductPlayer(
     private var playedIndexes = mutableSetOf<Int>()
 
     /**
+     * 进度持久化：只记「条目 id -> 内容进度比例(0..1)」，放应用私有偏好。
+     * 存比例而非绝对毫秒，是为了变速后仍能恢复到同一内容位置（变速会改变临时文件时长）。
+     * 用 apply() 异步写、且只在低频节点写，避免卡 UI 线程、避免每 400ms 频繁落盘。
+     */
+    private val progressPrefs: SharedPreferences by lazy {
+        context.getSharedPreferences("product_play_progress", Context.MODE_PRIVATE)
+    }
+
+    private fun saveProgress(item: FinishedAudio, ratio: Float) {
+        runCatching {
+            progressPrefs.edit().putFloat(item.id, ratio.coerceIn(0f, 1f)).apply()
+        }
+    }
+
+    private fun savedProgress(item: FinishedAudio): Float =
+        runCatching { progressPrefs.getFloat(item.id, 0f) }.getOrDefault(0f)
+
+    /** 当前内容进度比例：优先取真实播放器，准备中/无播放器时回落到已发布的 StateFlow。 */
+    private fun currentRatio(): Float {
+        val mp = player
+        if (mp != null) {
+            runCatching {
+                val d = mp.duration
+                if (d > 0) return (mp.currentPosition.toFloat() / d).coerceIn(0f, 1f)
+            }
+        }
+        return _progress.value.coerceIn(0f, 1f)
+    }
+
+    /** 队列只读快照：toList() 复制一份，调用方改动不影响播放器内部队列。 */
+    fun queueSnapshot(): List<FinishedAudio> = queue.toList()
+
+    /** Keep the same item playing when other rows are removed or reordered. */
+    fun removeFromQueue(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val currentId = _current.value?.id
+        val playedIds = playedIndexes.mapNotNull { queue.getOrNull(it)?.id }.toSet()
+        if (currentId != null && currentId in ids) stop()
+        queue = queue.filterNot { it.id in ids }
+        currentIndex = queue.indexOfFirst { it.id == currentId }
+        playedIndexes = queue.indices.filterTo(mutableSetOf()) { queue[it].id in playedIds }
+        val editor = progressPrefs.edit()
+        ids.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
+    /**
      * 准备代次：每次 playAt/stop 都自增。
      *
      * prepareDataSource 在 IO 线程跑，切歌/调速/stop 时上一轮可能还没结束；
@@ -94,6 +142,8 @@ class ProductPlayer(
 
     /** 设置播放队列并开始播放指定项 */
     fun setQueue(list: List<FinishedAudio>, startIndex: Int = 0) {
+        // 换队列前先留住旧队列当前项的进度（此时 currentIndex 还指向旧队列）
+        if (currentIndex in queue.indices) saveProgress(queue[currentIndex], currentRatio())
         queue = list
         playedIndexes.clear()
         currentIndex = -1
@@ -124,6 +174,8 @@ class ProductPlayer(
         _playing.value = false
         progressJob?.cancel()
         progressJob = null
+        // 暂停会停掉进度循环，此刻位置最准确，顺手落盘（低频）
+        if (currentIndex in queue.indices) saveProgress(queue[currentIndex], currentRatio())
     }
 
     fun toggle() {
@@ -143,7 +195,9 @@ class ProductPlayer(
             ProductPlayMode.RANDOM -> randomIndex()
             ProductPlayMode.SEQUENCE -> stepIndex(currentIndex, forward)
         }
-        playAt(idx)
+        // 自动切换（manual=false，通常刚播完并已清零）不要再写回旧项末尾位置；
+        // 手动 next/previous 则顺手保存当前进度。
+        playAt(idx, saveCurrent = manual)
     }
 
     private fun stepIndex(from: Int, forward: Boolean): Int {
@@ -166,8 +220,17 @@ class ProductPlayer(
     }
 
     /** 播指定下标（变速处理在后台线程） */
-    private fun playAt(index: Int, autoPlay: Boolean = true) {
+    private fun playAt(
+        index: Int,
+        autoPlay: Boolean = true,
+        restoreRatio: Float? = null,
+        saveCurrent: Boolean = true,
+    ) {
         if (index !in queue.indices) return
+        // 切歌/变速前的旧项进度先留住（currentIndex == index 时由调用方自行保存）
+        if (saveCurrent && currentIndex in queue.indices && currentIndex != index) {
+            saveProgress(queue[currentIndex], currentRatio())
+        }
         val generation = ++prepareGeneration
         releasePlayer()
         currentIndex = index
@@ -197,6 +260,26 @@ class ProductPlayer(
             player = result.player
             tempFile = result.tempFile
             _durationMs.value = result.durationMs
+
+            // 恢复进度：外部显式指定（变速保留位置）优先，否则读持久化。
+            // seek 在 prepare 完成后、start 之前执行，暂停态下也能正确就位。
+            val restored = restoreRatio ?: savedProgress(item)
+            val prepareDur = result.player.duration.takeIf { it > 0 } ?: result.durationMs
+            if (restored > 0f && restored < 1f && prepareDur > 0) {
+                val pos = (prepareDur * restored).toInt()
+                runCatching { result.player.seekTo(pos) }
+            }
+            // 主动推一次状态：暂停时没有进度循环，seek 后 UI/通知栏不会自己刷新
+            runCatching {
+                val realDur = result.player.duration
+                val pos = result.player.currentPosition
+                if (realDur > 0) {
+                    _progress.value = (pos.toFloat() / realDur).coerceIn(0f, 1f)
+                    _positionMs.value = pos.toLong()
+                    _durationMs.value = realDur.toLong()
+                }
+            }
+
             _preparing.value = false
             if (autoPlay) {
                 runCatching { result.player.start() }
@@ -253,6 +336,13 @@ class ProductPlayer(
 
     private fun onTrackComplete() {
         _playing.value = false
+        // 播完清零：落盘 0 并即时推状态，切歌/单曲重播都从头开始
+        if (currentIndex in queue.indices) saveProgress(queue[currentIndex], 0f)
+        _progress.value = 0f
+        _positionMs.value = 0L
+        // 把底层播放器也拨回开头：否则 completion 后 currentPosition 仍在末尾，
+        // 后续 stop()/pause() 经 currentRatio() 会把刚清零的进度又写回 ~1.0。
+        runCatching { player?.seekTo(0) }
         // 定时到点时不自动切下一首
         if (_sleepRemaining.value == 0) {
             skip(forward = true, manual = false)
@@ -265,21 +355,37 @@ class ProductPlayer(
     }
 
     fun seekTo(ratio: Float) {
-        val mp = player ?: return
-        val dur = mp.duration.takeIf { it > 0 } ?: return
-        runCatching { mp.seekTo((dur * ratio.coerceIn(0f, 1f)).toInt()) }
+        val r = ratio.coerceIn(0f, 1f)
+        val mp = player
+        if (mp != null) {
+            val dur = mp.duration.takeIf { it > 0 } ?: return
+            val pos = (dur * r).toInt()
+            runCatching { mp.seekTo(pos) }
+            // 暂停时进度循环已取消，必须手动刷新 progress/positionMs
+            _progress.value = pos.toFloat() / dur
+            _positionMs.value = pos.toLong()
+        } else {
+            // 准备中还没有 player，先更新显示；prepare 完成后会用落盘比例精确 seek 并再次刷新
+            _progress.value = r
+            _positionMs.value = (durationMs.value * r).toLong()
+        }
+        // seek 是用户主动、低频操作，顺手落盘
+        if (currentIndex in queue.indices) saveProgress(queue[currentIndex], r)
     }
 
     /**
-     * 调整速度：会重新准备当前曲目（从头播），这是变速不变调的代价。
-     * 保持原来的播放/暂停状态，不用猜时间延迟。
+     * 调整速度：重新准备当前曲目（WSOLA 变速不变调的代价），但保留当前内容位置
+     * 与播放/暂停状态，不会因重播从头而跳进度。
      */
     fun setSpeed(value: Float) {
         val v = value.coerceIn(0.25f, 3.0f)
         if (v == _speed.value) return
+        val wasPlaying = _playing.value
+        val ratio = currentRatio()
+        if (currentIndex in queue.indices) saveProgress(queue[currentIndex], ratio)
         _speed.value = v
         if (currentIndex >= 0) {
-            playAt(currentIndex, autoPlay = _playing.value)
+            playAt(currentIndex, autoPlay = wasPlaying, restoreRatio = ratio)
         }
     }
 
@@ -341,6 +447,8 @@ class ProductPlayer(
     }
 
     fun stop() {
+        // 释放前留住当前项进度，供下次进入同一条目恢复
+        if (currentIndex in queue.indices) saveProgress(queue[currentIndex], currentRatio())
         // 让在途 prepare 失效：其回调发现代次不匹配会自行释放资源，不污染状态。
         prepareGeneration++
         releasePlayer()

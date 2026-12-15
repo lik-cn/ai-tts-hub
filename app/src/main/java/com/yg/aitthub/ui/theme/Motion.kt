@@ -18,27 +18,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
 /**
- * 动效规范 —— Human Interface Guidelines + Liquid Glass。
+ * 动效规范：共享于三套主题。
  *
  * 核心信条：界面立刻响应、连续运动、可中断；弹簧天然可中断、天然感知速度。
  * 但工具型 App 的默认值是**临界阻尼、无回弹、短时长** —— 回弹只属于带速度的手势。
  *
  * 本文件数值以 docs/MOTION_REDESIGN.md §2.1「令牌总表」为准：
  * - press() 用 ζ=1.0 / k=1600（≈145ms 稳定时间，HIG「按下即响应」）；
- * - move()/momentum()/sheet()/page() 是死令牌：注释已改为「预留、无调用点、不要默认启用」，
- *   保留函数仅为兼容潜在外部调用，不代表本 App 实际使用；
+ * - move() 用于手势取消后的复位，跟手阶段不补间；
  * - 所有时长/曲线令牌集中于此，组件不许自造数字。
  */
 object Motion {
 
     // ---------- 弹簧：主语言 ----------
 
-    /**
-     * 标准位移（预留）。
-     *
-     * 无调用点。k=420 的临界阻尼稳定时间 ≈0.28s，接近 HIG response 0.4 的方向但不宣称等价。
-     * 当前 UI 一律用短 tween 或 press()，不要默认启用本令牌。
-     */
+    /** 手势取消后的无过冲复位。 */
     fun <T> move(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 420f,
@@ -54,7 +48,7 @@ object Motion {
      * 手势/动量（预留）。
      *
      * 轻微过冲 ζ=0.78，仅给"手指自带速度"的拖拽/抛掷场景。
-     * 当前无拖拽交互，无调用点；不要默认启用。
+     * 播放器取消拖拽使用无过冲的 move()。
      */
     fun <T> momentum(): FiniteAnimationSpec<T> = spring(
         dampingRatio = 0.78f,
@@ -91,7 +85,7 @@ object Motion {
     /** 光场漂移周期：28s，配合 4 档离散步进降低全屏 paint。 */
     const val ORB_DRIFT = 28000
 
-    /** 颜色过渡（ServerScreen 唯一调用点）：从 280 收敛到 200。 */
+    /** 颜色过渡。 */
     const val COLOR = 200
 
     /** 展开收起：240ms。 */
@@ -124,8 +118,8 @@ object Motion {
     /** 内容顶部留白 */
     const val SCREEN_TOP = 20
 
-    /** 底栏浮层预留空间：让最后一项不被悬浮底栏遮住。 */
-    const val SCREEN_BOTTOM = 108
+    /** Scaffold 已扣除系统栏、播放条和底栏，这里只留内容尾部间距。 */
+    const val SCREEN_BOTTOM = 24
 
     // ---------- 按压反馈幅度 ----------
     // 幅度要小到不晃眼、大到能感知；统一在一处，避免各组件各拍一个数。

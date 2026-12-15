@@ -7,26 +7,60 @@ import com.yg.aitthub.tts.core.Emotion
  * 文本切分与脚本解析。
  *
  * 切分：长文本按段落/句号/逗号三级回退，不切断句子。
- * 解析：把 AI 返回的脚本文本转成台词列表，支持任意角色名 + 情绪标记。
+ * 原文逐字保留，只有空白归一化；切句结果用 index 与 AI 编排结果一一对应。
  */
 object TextChunker {
 
     data class Chunk(val index: Int, val text: String, val isLast: Boolean)
 
-    fun split(text: String, maxChars: Int = 1800): List<Chunk> {
-        val normalized = text
-            .replace("\r\n", "\n")
-            .replace("\r", "\n")
-            .trim()
+    /** 把组合片段按段落/句子再切成可编排单元，不改写任何字符。 */
+    fun splitForArrangement(text: String, maxChars: Int = 600): List<Chunk> {
+        require(maxChars >= 2)
+        if (text.isBlank()) return emptyList()
+        if (text.length <= maxChars) return listOf(Chunk(0, text, true))
 
-        if (normalized.isEmpty()) return emptyList()
-        if (normalized.length <= maxChars) {
-            return listOf(Chunk(0, normalized, true))
+        val units = mutableListOf<String>()
+        var cursor = 0
+        while (cursor < text.length) {
+            val end = cursor + minOf(maxChars, text.length - cursor)
+            if (end == text.length) {
+                units += text.substring(cursor)
+                break
+            }
+            val window = text.substring(cursor, end)
+            var cut = -1
+            // 段落 > 换行 > 句末 > 逗号，全部只选位置，不裁剪内容
+            for (marker in listOf("\n\n", "\n")) {
+                val at = window.lastIndexOf(marker)
+                if (at >= maxChars / 2) { cut = at + marker.length; break }
+            }
+            if (cut < 0) {
+                val ends = charArrayOf('。', '！', '？', '；', '!', '?', ';')
+                for (i in window.indices.reversed()) {
+                    if (window[i] in ends && i >= maxChars / 2) { cut = i + 1; break }
+                }
+            }
+            if (cut < 0) {
+                val soft = charArrayOf('，', '、', ',')
+                for (i in window.indices.reversed()) {
+                    if (window[i] in soft && i >= maxChars * 3 / 4) { cut = i + 1; break }
+                }
+            }
+            if (cut <= 0) cut = maxChars
+            if (text[cursor + cut - 1].isHighSurrogate() && text[cursor + cut].isLowSurrogate()) cut--
+            units += text.substring(cursor, cursor + cut)
+            cursor += cut
         }
+        return units.mapIndexed { i, s -> Chunk(i, s, i == units.lastIndex) }
+    }
+
+    fun split(text: String, maxChars: Int = 1800): List<Chunk> {
+        val normalized = normalize(text)
+        if (normalized.isEmpty()) return emptyList()
+        if (normalized.length <= maxChars) return listOf(Chunk(0, normalized, true))
 
         val chunks = mutableListOf<String>()
         var cursor = 0
-
         while (cursor < normalized.length) {
             if (normalized.length - cursor <= maxChars) {
                 chunks += normalized.substring(cursor).trim()
@@ -42,6 +76,11 @@ object TextChunker {
 
         return chunks.mapIndexed { i, s -> Chunk(i, s, i == chunks.lastIndex) }
     }
+
+    private fun normalize(text: String): String = text
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .trim()
 
     private fun findCutPoint(window: String): Int {
         val para = window.lastIndexOf("\n\n")
@@ -63,51 +102,41 @@ object TextChunker {
         return window.length
     }
 
-    /** 情绪标记：[开心] / （悲伤） 这类，1-6 个字符 */
-    private val emotionTagRegex = Regex("""[\[（(]([^\]）)]{1,6})[\]）)]""")
-
-    /** 音效标记：[音效:雷声] / [音效:飓风/提前] */
-    private val soundTagRegex = Regex("""\[音效[:：]\s*([^\]]+)\]""")
-
-    /**
-     * 说话引导语：「老陈说：」「他问：」「林昭答道，」这类。
-     *
-     * 为什么不念它：引导语的作用是标记谁在说话，而配音里说话人已经由
-     * 不同音色承担，再念一遍是重复。
-     *
-     * 正则刻意保守：必须是「引导动词 + 冒号/逗号 + 可选开引号」，
-     * 且主语不超过 8 个非标点字符。
-     * 这样「他说的话很有道理」不会被误伤（「说」后面没有冒号或引号）。
-     */
-    private val leadInRegex = Regex(
-        """[^。！？；\n“”"「」『』：:]{0,8}(?:说|问|道|答|喊|叫|嚷|回答|反问|笑道|答道|问道|说道|嘀咕|嘟囔|补充|解释|接着|又说)[：:]\s*[“"「『]?"""
-    )
-
-    /** 带逗号或直接接引号的引导语：他说，"…"  他答道，'…' */
-    private val leadInCommaRegex = Regex(
-        """[^。！？；\n“”"「」『』：:,，]{0,8}(?:说|问|道|答|喊|叫|嚷)[，,]\s*[“"「『]"""
-    )
-
-    /** 剥离说话引导语，合成前调用，避免把「老陈说」念出来 */
-    fun stripLeadIns(s: String): String {
-        return s
-            .replace(leadInRegex, "")
-            .replace(leadInCommaRegex, "")
+    /** 把原文按 index 重建为台词：文本永远来自原文，不来自 AI。 */
+    fun buildLines(
+        chunks: List<Chunk>,
+        arrangements: List<ArrangementParser.Arrangement>,
+        defaultSpeaker: String,
+    ): List<DialogueLine> {
+        require(arrangements.size == chunks.size) {
+            "编排数量 ${arrangements.size} 与原文片段数量 ${chunks.size} 不一致"
+        }
+        val byIndex = arrangements.associateBy { it.index }
+        val expected = chunks.indices.toSet()
+        val actual = arrangements.map { it.index }.toSet()
+        require(actual == expected) {
+            "编排索引异常：期望 $expected，实际 $actual"
+        }
+        return chunks.map { chunk ->
+            val a = byIndex.getValue(chunk.index)
+            DialogueLine(
+                speaker = a.speaker.ifBlank { defaultSpeaker },
+                text = chunk.text,
+                emotionKey = a.emotionKey,
+                soundEffect = a.soundEffect,
+                soundTiming = a.soundTiming,
+            )
+        }
     }
 
     /**
-     * 解析脚本。
-     *
-     * @param raw AI 返回的脚本文本
-     * @param speakerNames 已知说话人名称列表（旁白 + 角色）。
-     *        为空时用双人模式默认 A/B。
-     *        解析器优先按这些名字精确匹配，避免把正文里的冒号误判成说话人。
+     * 旧脚本解析：仅兼容旧调用，不再进入新版生成流程。
+     * AI 输出的文本会被逐行保留，但由调用方决定是否信任。
      */
     fun parseScript(
         raw: String,
         speakerNames: List<String> = listOf("A", "B"),
     ): List<DialogueLine> {
-        // 按名字长度降序，优先匹配长名字（如"诸葛亮"先于"诸"）
         val names = speakerNames.sortedByDescending { it.length }
         val lines = mutableListOf<DialogueLine>()
 
@@ -119,19 +148,14 @@ object TextChunker {
             if (parsed != null) {
                 lines += parsed
             } else if (lines.isNotEmpty()) {
-                // 续行：没写说话人的行，接到上一句
                 val last = lines.last()
                 lines[lines.lastIndex] = last.copy(text = last.text + " " + t)
             }
         }
-
-        // 只丢掉完全空的行。
-        // 不要按长度过滤：单字台词（如「好。」）是有效内容。
         return lines.filter { it.text.trim().isNotEmpty() }
     }
 
     private fun parseLine(line: String, names: List<String>): DialogueLine? {
-        // 归一化 markdown 标记
         val s = line
             .replace("**", "")
             .replace("*", "")
@@ -139,7 +163,6 @@ object TextChunker {
             .replace("】", "]")
             .trim()
 
-        // 提取情绪与音效标记，并从行里移除，避免念出来
         val emoMatch = emotionTagRegex.find(s)
         val emotion = emoMatch?.let { Emotion.fromKeyCn(it.groupValues[1].trim()) }
         var withoutEmo = if (emoMatch != null) {
@@ -159,7 +182,6 @@ object TextChunker {
             withoutEmo = withoutEmo.replace(soundMatch.value, "").trim()
         }
 
-        // 按已知角色名匹配「名字: 正文」
         for (name in names) {
             val pattern = Regex("""^\[?${Regex.escape(name)}\]?\s*[:：]\s*(.+)$""")
             val m = pattern.find(withoutEmo)
@@ -170,7 +192,6 @@ object TextChunker {
             }
         }
 
-        // 兜底：兼容双人模式的 A:/B: 与中文标注
         val fallbackPatterns = listOf(
             Regex("""^\[?([ABab])\]?\s*[:：]\s*(.+)$"""),
             Regex("""^(?:主持人|主播|嘉宾)\s*([ABab甲乙])\s*[:：]\s*(.+)$"""),
@@ -190,7 +211,9 @@ object TextChunker {
                 return DialogueLine(speaker, text, emotion?.key, soundEffect, soundTiming)
             }
         }
-
         return null
     }
+
+    private val emotionTagRegex = Regex("""[\[（(]([^\]）)]{1,6})[\]）)]""")
+    private val soundTagRegex = Regex("""\[音效[:：]\s*([^\]]+)\]""")
 }

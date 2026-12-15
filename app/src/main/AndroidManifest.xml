@@ -4,13 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- ColorOS / Android 15+ 长期驻留本地服务需要忽略电池优化 -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:name=".App"
@@ -36,34 +31,6 @@
             </intent-filter>
         </activity>
 
-
-        <!-- 系统 TTS 引擎：让「阅读」等 App 在语音引擎列表里看到本软件 -->
-        <service
-            android:name=".tts.AiTtsEngineService"
-            android:exported="true"
-            android:label="@string/tts_engine_name"
-            android:permission="android.permission.BIND_TTS_SERVICE">
-            <intent-filter>
-                <action android:name="android.intent.action.TTS_SERVICE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.speech.tts.engine.SUPPORTS_LANGUAGE_DETECTION"
-                android:value="false" />
-        </service>
-
-        <!--
-            前台服务类型：specialUse。
-            原先的 dataSync 在 Android 15+ 有 24 小时内 6 小时的累计上限，
-            超时会被系统杀掉，本地 TTS 服务一断阅读软件就报错。
-        -->
-        <service
-            android:name=".server.TtsServerService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="local_http_tts_server" />
-        </service>
 
         <!-- 成品音频播放：mediaPlayback 类型，满足 Android 17 后台音频要求 -->
         <service

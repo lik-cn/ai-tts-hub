@@ -1,5 +1,7 @@
 package com.yg.aitthub.ui.screens
 
+import com.yg.aitthub.ui.navigateTab
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -364,9 +366,9 @@ fun PreviewScreen(nav: NavController) {
                         ) { Text("设为默认") }
                         Button(
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(9999.dp),
-                            onClick = { nav.navigate("server") },
+                            onClick = { nav.navigateTab("dialogue") },
                             modifier = Modifier.weight(1f),
-                        ) { Text("去配 Legado") }
+                        ) { Text("去制作") }
                     }
                 }
             }

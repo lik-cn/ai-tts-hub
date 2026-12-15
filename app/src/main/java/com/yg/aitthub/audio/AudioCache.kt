@@ -12,10 +12,19 @@ import java.security.MessageDigest
  *
  * key = SHA-256(providerId|baseUrl|model|voiceId|text|speed|pitch|volume|emotion|instr|extras)
  * 只缓存成功合成结果；LRU 按最后访问时间淘汰，超过上限清理最旧的 25%。
+ * 容量上限可由 TtsEngine 依据 productionDefaults.cacheMaxMb 在运行期同步。
  */
-class AudioCache(context: Context, private val maxBytes: Long = 256L * 1024 * 1024) {
+class AudioCache(context: Context, @field:Volatile private var maxBytes: Long = 256L * 1024 * 1024) {
 
     private val dir = File(context.cacheDir, "tts").apply { mkdirs() }
+
+    /**
+     * 运行期同步容量上限（MB）。由 TtsEngine 每次合成前依据
+     * productionDefaults.cacheMaxMb 调用；缩容在下一次 put 时由 trimIfNeeded 生效。
+     */
+    fun setLimitMb(mb: Int) {
+        maxBytes = mb.coerceAtLeast(0).toLong() * 1024L * 1024L
+    }
 
     fun keyOf(vararg parts: String): String {
         val md = MessageDigest.getInstance("SHA-256")

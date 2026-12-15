@@ -54,7 +54,7 @@ fun LlmSettingsScreen(nav: NavController) {
     var testing by remember { mutableStateOf(false) }
 
     AppScreenScaffold(
-        title = "AI 改写服务",
+        title = "AI 编排",
         onBack = { nav.popBackStack() },
     ) { pad ->
         LazyColumn(
@@ -87,6 +87,7 @@ fun LlmSettingsScreen(nav: NavController) {
                         )
                         OutlinedTextField(
                             value = apiKey,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                             onValueChange = { apiKey = it },
                             label = { Text("API Key") },
                             placeholder = { Text("sk-…") },
@@ -121,7 +122,7 @@ fun LlmSettingsScreen(nav: NavController) {
                             )
                         }
                         Text(
-                            "温度 0.7-0.9 适合生成对话，太低会呆板。",
+                            "AI 只安排演播角色、情绪与音效。原文由本地分段，保持不变。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
