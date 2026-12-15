@@ -132,6 +132,9 @@ data class AppState(
         com.yg.aitthub.data.model.VoiceUsage(),
     /** 当前视觉风格；旧 state.json 缺字段时自动使用 GLASS */
     val themeStyle: AppThemeStyle = AppThemeStyle.GLASS,
+    /** null preserves legacy theme choices until the first explicit Apply. */
+    val experience: ExperienceSettings? = null,
+    val playerExperience: PlayerExperience = PlayerExperience(),
     val version: Int = 2,
 
     // ==================== V2 新增字段（§2.8）====================

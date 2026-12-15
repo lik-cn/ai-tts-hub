@@ -2,7 +2,6 @@ package com.yg.aitthub.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -37,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -47,8 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yg.aitthub.data.model.AppThemeStyle
-import com.yg.aitthub.ui.theme.DarkGlass
-import com.yg.aitthub.ui.theme.GlassFill
 import com.yg.aitthub.ui.theme.LocalReduceMotion
 import com.yg.aitthub.ui.theme.LocalThemeStyle
 import com.yg.aitthub.ui.theme.MonoStyle
@@ -66,20 +62,8 @@ fun GlassPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = StyleTokens.current()
-    val colors = MaterialTheme.colorScheme
     val glass = LocalThemeStyle.current == AppThemeStyle.GLASS
     val radius = if (glass) corner.dp.coerceAtMost(tokens.panelRadius) else tokens.cardRadius
-    val shape = RoundedCornerShape(radius)
-    val fill = when {
-        strong -> colors.primaryContainer
-        !glass -> colors.surface
-        colors.background.luminance() < 0.5f -> DarkGlass
-        else -> GlassFill
-    }
-    val edge = if (strong) colors.primary.copy(alpha = 0.32f) else colors.outlineVariant
-    val outline = if (tokens.hasBorder || strong) {
-        Modifier.border(tokens.borderWidth, edge, shape)
-    } else Modifier
     val touch = if (onClick != null) {
         val interaction = remember { MutableInteractionSource() }
         Modifier.clickable(
@@ -91,9 +75,7 @@ fun GlassPanel(
     } else Modifier
     Column(
         modifier.fillMaxWidth()
-            .clip(shape)
-            .background(fill)
-            .then(outline)
+            .experienceMaterial(selected = strong, corner = radius)
             .then(touch)
             .padding(padding.dp),
         content = content,

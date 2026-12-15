@@ -49,6 +49,13 @@ import com.yg.aitthub.audio.ProductPlaybackService
 import com.yg.aitthub.audio.ProductPlayer
 import com.yg.aitthub.data.model.FinishedAudio
 import com.yg.aitthub.data.model.ProductPlayMode
+import com.yg.aitthub.data.model.*
+import com.yg.aitthub.ui.components.ExperienceSurface
+import com.yg.aitthub.ui.components.experienceMaterial
+import com.yg.aitthub.ui.theme.LocalExperience
+import com.yg.aitthub.ui.theme.LocalExperienceMotion
+import androidx.compose.animation.animateColorAsState
+import kotlinx.coroutines.launch
 import com.yg.aitthub.ui.components.BookCover
 import com.yg.aitthub.ui.components.ParamSlider
 import com.yg.aitthub.ui.components.PlayerScrubber
@@ -57,12 +64,17 @@ import com.yg.aitthub.ui.theme.Motion
 import com.yg.aitthub.util.formatDuration
 import kotlin.math.abs
 
-private enum class PlayerPanel { SPEED, TIMER, QUEUE, TEXT }
+private enum class PlayerPanel { SPEED, TIMER, QUEUE, TEXT, EXPERIENCE }
 
 @Composable
 fun ProductPlayerScreen(nav: NavController) {
     val context = LocalContext.current
-    val player = (context.applicationContext as App).productPlayer
+    val app = context.applicationContext as App
+    val player = app.productPlayer
+    val state by app.repo.state.collectAsStateWithLifecycle()
+    val config = state.playerExperience
+    val scope = rememberCoroutineScope()
+    var saveError by remember { mutableStateOf(false) }
     val current by player.current.collectAsStateWithLifecycle()
     val playing by player.playing.collectAsStateWithLifecycle()
     val preparing by player.preparing.collectAsStateWithLifecycle()
@@ -89,11 +101,17 @@ fun ProductPlayerScreen(nav: NavController) {
         else -> "已暂停"
     }
     val scroll = rememberScrollState()
+    val ambient = com.yg.aitthub.ui.components.coverPalette(track.title).first
+    val reading = config.layout == PlayerLayout.LYRICS || config.coverMode == CoverMode.LYRICS
+    val ambientEnabled = if (reading) config.dynamicLyricsBackgroundEnabled else config.albumAmbientEnabled
+    val ambientColor by animateColorAsState(
+        if (ambientEnabled) androidx.compose.ui.graphics.lerp(colors.background, ambient, config.backgroundIntensity.strength) else colors.background,
+        tween(if (LocalReduceMotion.current) 0 else LocalExperienceMotion.current.cover), label = "albumAmbient")
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-        colors.primaryContainer.copy(alpha = .65f), colors.background, colors.background,
+        ambientColor, colors.background, colors.background,
     ))), contentAlignment = Alignment.TopCenter) {
         val width = minOf(maxWidth, 520.dp)
-        val coverHeight = minOf(width * .94f, maxHeight - 368.dp, 396.dp).coerceAtLeast(132.dp)
+        val coverHeight = minOf(width - 64.dp, maxHeight * (if (config.layout == PlayerLayout.CLASSIC) .31f else .42f), 370.dp).coerceAtLeast(96.dp)
         Column(Modifier.width(width).verticalScroll(scroll)
             .padding(horizontal = if (width < 360.dp) 12.dp else 22.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -102,11 +120,25 @@ fun ProductPlayerScreen(nav: NavController) {
                 Text(if (index >= 0) "$status   ${index + 1} / ${queue.size}" else status,
                     Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconButton(onClick = { panel = PlayerPanel.TIMER }) {
-                    Icon(Icons.Default.Timer, "定时关闭", tint = if (sleep > 0) colors.primary else colors.onSurface)
+                IconButton(onClick = { panel = PlayerPanel.EXPERIENCE }) {
+                    Icon(Icons.Default.Tune, "播放器外观")
                 }
             }
-            PlayerArtwork(track.title, coverHeight, queue.size > 1, player, collapse)
+            Spacer(Modifier.height(if (config.layout == PlayerLayout.IMMERSIVE) 24.dp else 8.dp))
+            PlayerArtwork(track.title, queue.size > 1, player, collapse, enabled = config.coverMode != CoverMode.LYRICS && config.layout != PlayerLayout.LYRICS) {
+            if (config.layout == PlayerLayout.LYRICS) {
+                ReadingSurface(track.text, coverHeight, config.lyricsMode)
+                Spacer(Modifier.height(12.dp))
+                PlayerDisplay(track.title, track.text, 88.dp, playing, config)
+            } else if (config.layout == PlayerLayout.VINYL) {
+                ExperienceSurface(Modifier.fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                        PlayerDisplay(track.title, track.text, coverHeight - 24.dp, playing, config)
+                    }
+                }
+            } else PlayerDisplay(track.title, track.text, coverHeight, playing, config)
+            }
+            Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(track.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
@@ -126,7 +158,9 @@ fun ProductPlayerScreen(nav: NavController) {
             }
             key(track.id, preparing) { PlaybackTimeline(player, preparing) }
             Spacer(Modifier.height(12.dp))
-            Transport(player, queue.size > 1, playing, preparing)
+            ExperienceSurface(Modifier.fillMaxWidth()) {
+                Box(Modifier.padding(horizontal = 8.dp, vertical = 14.dp)) { Transport(player, queue.size > 1, playing, preparing) }
+            }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
@@ -148,16 +182,17 @@ fun ProductPlayerScreen(nav: NavController) {
                 IconButton(onClick = { panel = PlayerPanel.QUEUE }, enabled = queue.isNotEmpty()) {
                     Icon(Icons.Default.QueueMusic, "播放队列，共 ${queue.size} 条")
                 }
-                IconButton(onClick = {
-                    player.stop()
-                    ProductPlaybackService.stop(context)
-                    collapse()
-                }) { Icon(Icons.Default.Stop, "停止播放") }
+                IconButton(onClick = { panel = PlayerPanel.TIMER }) {
+                    Icon(Icons.Default.Timer, "定时关闭", tint = if (sleep > 0) colors.primary else colors.onSurface)
+                }
             }
             if (sleep > 0) {
                 TextButton(onClick = { panel = PlayerPanel.TIMER }) { Text("定时关闭 · 剩余 ${formatDuration(sleep * 1000L)}") }
             }
             Spacer(Modifier.height(12.dp))
+            MusicVolume()
+            if (saveError) Text("播放器外观保存失败，请重试", color = colors.error)
+            TextButton(onClick = { player.stop(); ProductPlaybackService.stop(context); collapse() }) { Text("结束播放") }
         }
     }
     val dismiss: () -> Unit = { panel = null }
@@ -165,6 +200,9 @@ fun ProductPlayerScreen(nav: NavController) {
         PlayerPanel.SPEED -> SpeedPanel(speed, preparing, player, dismiss)
         PlayerPanel.TIMER -> TimerPanel(sleep, player, dismiss)
         PlayerPanel.QUEUE -> QueuePanel(queue, index, player, dismiss)
+        PlayerPanel.EXPERIENCE -> PlayerExperienceDialog(config, dismiss) { draft ->
+            scope.launch { runCatching { app.repo.savePlayerExperience(draft) }.onSuccess { dismiss() }.onFailure { saveError = true; dismiss() } }
+        }
         PlayerPanel.TEXT -> AlertDialog(onDismissRequest = dismiss,
             title = { Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = { key(track.id) { Text(track.text, Modifier.verticalScroll(rememberScrollState())) } },
@@ -175,14 +213,15 @@ fun ProductPlayerScreen(nav: NavController) {
 
 /** 限定手势区域，避免与进度条及工具区争抢。拖动跟手，未越过阈值时无过冲复位。 */
 @Composable
-private fun PlayerArtwork(title: String, height: Dp, canSkip: Boolean, player: ProductPlayer, collapse: () -> Unit) {
+private fun PlayerArtwork(title: String, canSkip: Boolean, player: ProductPlayer, collapse: () -> Unit,
+    enabled: Boolean, content: @Composable () -> Unit) {
     val reduce = LocalReduceMotion.current
     var drag by remember(title) { mutableStateOf<Offset?>(null) }
     val offset by animateOffsetAsState(
         targetValue = if (reduce) Offset.Zero else drag ?: Offset.Zero,
         animationSpec = if (reduce || drag != null) snap() else Motion.move(), label = "coverDrag",
     )
-    Box(Modifier.fillMaxWidth().height(height + 24.dp).pointerInput(title, canSkip) {
+    Box(Modifier.fillMaxWidth().then(if (!enabled) Modifier else Modifier.pointerInput(title, canSkip) {
         val threshold = 64.dp.toPx()
         detectDragGestures(onDragStart = { drag = Offset.Zero }, onDragCancel = { drag = null },
             onDragEnd = {
@@ -197,14 +236,11 @@ private fun PlayerArtwork(title: String, height: Dp, canSkip: Boolean, player: P
                 change.consume()
                 drag = (drag ?: Offset.Zero) + amount
             })
-    }, contentAlignment = Alignment.Center) {
-        Crossfade(title, animationSpec = tween(if (reduce) 0 else Motion.FADE), label = "cover",
-            modifier = Modifier.graphicsLayer {
+    }).graphicsLayer {
                 translationX = if (canSkip) offset.x * .45f else 0f
                 translationY = offset.y.coerceAtLeast(0f) * .55f
-            }) { name ->
-            BookCover(name, Modifier.size(height * .78f, height).shadow(12.dp, RoundedCornerShape(12.dp)))
-        }
+            }, contentAlignment = Alignment.Center) {
+        content()
     }
 }
 
@@ -235,7 +271,7 @@ private fun Transport(player: ProductPlayer, canSkip: Boolean, playing: Boolean,
         IconButton(onClick = { jump(-15_000L) }, enabled = !preparing && duration > 0,
             modifier = Modifier.semantics { contentDescription = "后退 15 秒" }) { Text("−15", fontWeight = FontWeight.Bold) }
         Box(Modifier.size(72.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
-            .background(colors.primary).semantics { contentDescription = when {
+            .experienceMaterial(inset = pressed, selected = true).semantics { contentDescription = when {
                 preparing -> "正在准备"
                 playing -> "暂停"
                 else -> "播放"
@@ -243,9 +279,9 @@ private fun Transport(player: ProductPlayer, canSkip: Boolean, playing: Boolean,
                 role = Role.Button, onClick = player::toggle), contentAlignment = Alignment.Center) {
             if (preparing) {
                 if (reduce) Icon(Icons.Default.HourglassEmpty, null, tint = colors.onPrimary)
-                else CircularProgressIndicator(Modifier.size(30.dp), color = colors.onPrimary, strokeWidth = 3.dp)
+                else CircularProgressIndicator(Modifier.size(30.dp), color = colors.onPrimaryContainer, strokeWidth = 3.dp)
             } else Crossfade(playing, animationSpec = tween(if (reduce) 0 else Motion.FEEDBACK), label = "playIcon") { active ->
-                Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow, null, Modifier.size(40.dp), tint = colors.onPrimary)
+                Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow, null, Modifier.size(40.dp), tint = colors.onPrimaryContainer)
             }
         }
         IconButton(onClick = { jump(15_000L) }, enabled = !preparing && duration > 0,

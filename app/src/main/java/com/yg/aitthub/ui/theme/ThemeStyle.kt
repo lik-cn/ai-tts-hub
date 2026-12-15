@@ -17,9 +17,9 @@ val LocalThemeStyle = compositionLocalOf { AppThemeStyle.GLASS }
 /** 用户可见名称，设置页切换器可直接用。 */
 val AppThemeStyle.displayName: String
     get() = when (this) {
-        AppThemeStyle.GLASS -> "海玻璃"
-        AppThemeStyle.APPLE -> "苹果原生"
-        AppThemeStyle.DARK -> "深色工具"
+        AppThemeStyle.GLASS -> "Liquid Glass"
+        AppThemeStyle.APPLE -> "Soft Neumorphism"
+        AppThemeStyle.DARK -> "Soft Neumorphism · 深色"
     }
 
 /** 顺序切换，供设置页点击循环使用。 */
@@ -76,29 +76,29 @@ object StyleTokens {
     /** 海玻璃：薄描边和浅色纸面，仅在背景保留一层极淡色调。 */
     val Glass = StyleSpec(
         buttonRadius = 24.dp,
-        cardRadius = 14.dp,
-        panelRadius = 22.dp,
-        fieldRadius = 12.dp,
-        chipRadius = 10.dp,
+        cardRadius = 24.dp,
+        panelRadius = 30.dp,
+        fieldRadius = 16.dp,
+        chipRadius = 16.dp,
         hasBorder = true,
         borderWidth = 1.dp,
-        hasGlassHighlight = false,
+        hasGlassHighlight = true,
         useGlassBackdrop = true,
         elevation = 0.dp,
     )
 
     /** 苹果原生：中等圆角、发丝描边、白卡、无玻璃效果。 */
     val Apple = StyleSpec(
-        buttonRadius = 12.dp,
-        cardRadius = 14.dp,
-        panelRadius = 18.dp,
-        fieldRadius = 10.dp,
-        chipRadius = 10.dp,
+        buttonRadius = 28.dp,
+        cardRadius = 24.dp,
+        panelRadius = 30.dp,
+        fieldRadius = 16.dp,
+        chipRadius = 16.dp,
         hasBorder = true,
         borderWidth = 0.5.dp,
         hasGlassHighlight = false,
         useGlassBackdrop = false,
-        elevation = 1.dp,
+        elevation = 6.dp,
     )
 
     /** 深色工具：小圆角、清晰发丝边框、信息密度优先。 */

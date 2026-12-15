@@ -40,6 +40,8 @@ import androidx.navigation.compose.*
 import com.yg.aitthub.App
 import com.yg.aitthub.audio.ProductPlayer
 import com.yg.aitthub.ui.components.BookCover
+import com.yg.aitthub.ui.components.ExperienceSurface
+import com.yg.aitthub.ui.components.experienceMaterial
 import com.yg.aitthub.ui.screens.*
 import com.yg.aitthub.ui.theme.*
 
@@ -106,12 +108,14 @@ fun AppRoot() {
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             if (index >= 0) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
+                Surface(color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
                         MiniTransport(player) { nav.navigate("product_player") { launchSingleTop = true } }
+                        ExperienceSurface(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth()) {
                         StudioNavigation(index) { target ->
                             if (tabs.any { it.route == target }) nav.navigateTab(target)
                             else nav.navigate(target) { launchSingleTop = true }
+                        }
                         }
                     }
                 }
@@ -201,9 +205,7 @@ private fun MiniTransport(player: ProductPlayer, open: () -> Unit) {
     val preparing by player.preparing.collectAsStateWithLifecycle()
     val progress = player.progress.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
-    Surface(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth(),
-        color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
-        shape = RoundedCornerShape(StyleTokens.current().cardRadius)) {
+    ExperienceSurface(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth()) {
         Column {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClickLabel = "打开播放器", onClick = open),

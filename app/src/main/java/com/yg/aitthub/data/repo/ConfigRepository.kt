@@ -456,6 +456,14 @@ class ConfigRepository(context: Context) {
         persist(_state.value.copy(themeStyle = style))
     }
 
+    suspend fun saveExperience(settings: com.yg.aitthub.data.model.ExperienceSettings) {
+        persist(_state.value.copy(experience = settings))
+    }
+
+    suspend fun savePlayerExperience(settings: com.yg.aitthub.data.model.PlayerExperience) {
+        persist(_state.value.copy(playerExperience = settings))
+    }
+
     suspend fun saveServerConfig(cfg: ServerConfig) {
         persist(_state.value.copy(server = cfg))
     }

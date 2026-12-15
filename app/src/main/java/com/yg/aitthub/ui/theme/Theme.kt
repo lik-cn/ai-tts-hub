@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yg.aitthub.App
 import com.yg.aitthub.data.model.AppThemeStyle
+import com.yg.aitthub.data.model.ExperienceSettings
+import com.yg.aitthub.data.model.VisualStyle
+import com.yg.aitthub.data.model.effectiveExperience
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
@@ -271,22 +274,29 @@ val DisplayStyle = AppTypography.displayMedium
 fun AiTtsHubTheme(
     darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     themeStyle: AppThemeStyle? = null,
+    experience: ExperienceSettings? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val repoStyleFlow = remember(context) {
-        val app = context.applicationContext as? App
-        app?.repo?.state?.map { it.themeStyle } ?: flowOf(AppThemeStyle.GLASS)
+    val repo = remember(context) { (context.applicationContext as? App)?.repo }
+    val experienceFlow = remember(repo) {
+        repo?.state?.map { it.effectiveExperience() } ?: flowOf(ExperienceSettings())
     }
-    val repoStyle by repoStyleFlow.collectAsState(initial = AppThemeStyle.GLASS)
-    val style = themeStyle ?: repoStyle
-    val colorScheme = when (style) {
-        AppThemeStyle.GLASS -> if (darkTheme) DarkScheme else LightScheme
-        AppThemeStyle.APPLE -> AppleScheme
-        AppThemeStyle.DARK -> ToolScheme
+    val applied by experienceFlow.collectAsState(initial = repo?.state?.value?.effectiveExperience() ?: ExperienceSettings())
+    val settings = experience ?: themeStyle?.let {
+        com.yg.aitthub.data.model.AppState(themeStyle = it).effectiveExperience()
+    } ?: applied
+    val resolvedDark = settings.isDark(darkTheme)
+    val style = when (settings.visualStyle) {
+        VisualStyle.GLASS -> AppThemeStyle.GLASS
+        VisualStyle.NEUMORPHISM -> AppThemeStyle.APPLE
     }
-    val reduce = rememberReduceMotion()
+    val colorScheme = experienceColors(settings.visualStyle, resolvedDark)
+    val reduce = rememberReduceMotion() || settings.reduceMotion
     CompositionLocalProvider(
+        LocalExperience provides settings,
+        LocalResolvedDark provides resolvedDark,
+        LocalExperienceMotion provides experienceMotion(settings.visualStyle),
         LocalThemeStyle provides style,
         LocalStyleTokens provides StyleTokens.of(style),
         LocalReduceMotion provides reduce,

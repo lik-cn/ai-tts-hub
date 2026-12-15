@@ -122,23 +122,7 @@ fun SettingsScreen(nav: NavController) {
             item(key = "appearance") {
                 SettingsGroup("外观") {
                     Column(Modifier.selectableGroup()) {
-                        val styles = listOf(
-                            AppThemeStyle.GLASS to "亮纸张与海玻璃色，跟随系统明暗",
-                            AppThemeStyle.APPLE to "浅色分组列表，系统蓝强调",
-                            AppThemeStyle.DARK to "深色画布，紧凑的工作界面",
-                        )
-                        styles.forEachIndexed { index, (style, subtitle) ->
-                            if (index > 0) SettingsDivider()
-                            val selected = st.themeStyle == style
-                            val select: () -> Unit = { if (!selected) scope.launch { app.repo.saveThemeStyle(style) } }
-                            SettingsPreferenceRow(
-                                title = style.displayName,
-                                subtitle = subtitle,
-                                modifier = Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = select),
-                            ) {
-                                RadioButton(selected = selected, onClick = null)
-                            }
-                        }
+                        AppearanceSettings(st, app.repo)
                     }
                 }
             }

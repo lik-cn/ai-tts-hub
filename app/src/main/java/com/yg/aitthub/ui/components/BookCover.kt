@@ -12,9 +12,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
 
-/** A book's fingerprint. Identical art at every scale, including the transport bar. */
-@Composable
-fun BookCover(title: String, modifier: Modifier = Modifier) {
+fun coverPalette(title: String): Triple<Color, Color, Color> {
     val seed = title.hashCode() and Int.MAX_VALUE
     val (sky, ink, sun) = when (seed % 5) {
         0 -> Triple(0xff98d4c6, 0xff103f45, 0xffffeba9)
@@ -23,12 +21,20 @@ fun BookCover(title: String, modifier: Modifier = Modifier) {
         3 -> Triple(0xffe7ce92, 0xff254939, 0xfffff6dd)
         else -> Triple(0xffa2cdd4, 0xff17394e, 0xfff7be89)
     }
+    return Triple(Color(sky), Color(ink), Color(sun))
+}
+
+/** Deterministic local artwork and its actual palette share one source. */
+@Composable
+fun BookCover(title: String, modifier: Modifier = Modifier) {
+    val seed = title.hashCode() and Int.MAX_VALUE
+    val (sky, ink, sun) = androidx.compose.runtime.remember(title) { coverPalette(title) }
     Canvas(modifier.clip(RoundedCornerShape(12.dp))) {
         val w = size.width
         val h = size.height
-        drawRect(Color(sky))
+        drawRect(sky)
         val x = w * (0.34f + seed % 37 / 100f)
-        drawCircle(Color(sun), size.minDimension * .17f, Offset(x, h * .30f))
+        drawCircle(sun, size.minDimension * .17f, Offset(x, h * .30f))
         // Contours resemble both mountain ridges and the grooves of a record.
         repeat(7) { band ->
             val ridge = Path().apply {
@@ -41,14 +47,14 @@ fun BookCover(title: String, modifier: Modifier = Modifier) {
                 lineTo(w, h)
                 close()
             }
-            drawPath(ridge, Color(ink).copy(alpha = .19f + band * .11f))
+            drawPath(ridge, ink.copy(alpha = .19f + band * .11f))
         }
         drawRect(Color.Black.copy(alpha = .12f), size = Size(w * .063f, h))
         drawLine(Color.White.copy(alpha = .45f), Offset(w * .065f, 0f), Offset(w * .065f, h), w * .006f)
         repeat(19) { i ->
             val barX = w * (.21f + i * .033f)
             val half = h * (.009f + ((seed ushr i) % 13) * .004f)
-            drawLine(Color(sun), Offset(barX, h * .78f - half), Offset(barX, h * .78f + half), w * .012f)
+            drawLine(sun, Offset(barX, h * .78f - half), Offset(barX, h * .78f + half), w * .012f)
         }
     }
 }
