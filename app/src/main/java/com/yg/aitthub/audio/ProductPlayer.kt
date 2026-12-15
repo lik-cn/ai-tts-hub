@@ -264,9 +264,9 @@ class ProductPlayer(
             // 恢复进度：外部显式指定（变速保留位置）优先，否则读持久化。
             // seek 在 prepare 完成后、start 之前执行，暂停态下也能正确就位。
             val restored = restoreRatio ?: savedProgress(item)
-            val prepareDur = result.player.duration.takeIf { it > 0 } ?: result.durationMs
-            if (restored > 0f && restored < 1f && prepareDur > 0) {
-                val pos = (prepareDur * restored).toInt()
+            val prepareDur = result.player.duration.toLong().takeIf { it > 0L } ?: result.durationMs
+            if (restored > 0f && restored < 1f && prepareDur > 0L) {
+                val pos = (prepareDur * restored.toDouble()).toInt()
                 runCatching { result.player.seekTo(pos) }
             }
             // 主动推一次状态：暂停时没有进度循环，seek 后 UI/通知栏不会自己刷新

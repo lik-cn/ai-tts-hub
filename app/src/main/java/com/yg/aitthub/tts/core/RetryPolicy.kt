@@ -20,16 +20,19 @@ data class RetryPolicy(
 
     /** 第 [attempt] 次失败后的退避毫秒（attempt 从 1 开始）。 */
     fun backoffMs(attempt: Int): Long {
-        if (attempt < 1) return 0L
-        val shifted = (attempt - 1).coerceAtMost(30)
-        // 用浮点乘并 clamp 到 maxBackoffMs，避免 `Long shl` 在大位移时溢出成负数
-        // （例如 initialBackoffMs=800、shifted=30 会溢出），导致退避时间反为负值。
-        val doubled = initialBackoffMs * pow2(shifted)
-        val exp = minOf(doubled, maxBackoffMs.toDouble()).toLong().coerceAtLeast(initialBackoffMs)
-        if (!jitter || exp <= 0L) return exp
-        // ±20% 抖动，避免多请求同频重试形成尖峰
-        val delta = (exp * 0.2).coerceAtLeast(1L)
-        return (exp - delta + Random.nextLong(0, delta * 2 + 1)).coerceAtLeast(0L)
+        if (attempt < 1 || initialBackoffMs == 0L) return 0L
+        // 先检查翻倍是否超过上限，避免 Long 左移溢出或位数回绕。
+        val shift = (attempt - 1).coerceAtMost(63)
+        val exp = if (initialBackoffMs > (maxBackoffMs shr shift)) {
+            maxBackoffMs
+        } else {
+            initialBackoffMs shl shift
+        }
+        if (!jitter) return exp
+        // 在允许的偏移区间内抽样，抖动后仍不超过 maxBackoffMs。
+        val delta = (exp / 5L).coerceAtLeast(1L)
+        val increase = minOf(delta, maxBackoffMs - exp)
+        return exp + Random.nextLong(-delta, increase + 1L)
     }
 
     companion object {
@@ -38,13 +41,6 @@ data class RetryPolicy(
         val INTERACTIVE = RetryPolicy(maxAttempts = 2, initialBackoffMs = 250, maxBackoffMs = 1_500)
         /** 制作队列后台场景：更耐心。 */
         val BACKGROUND = RetryPolicy(maxAttempts = 4, initialBackoffMs = 800, maxBackoffMs = 10_000)
-
-        /** 2^n 的 Double 形式；n 已 clamp 到 30，浮点表示精确且不会溢出 Long。 */
-        private fun pow2(n: Int): Double {
-            var r = 1.0
-            repeat(n.coerceIn(0, 30)) { r *= 2.0 }
-            return r
-        }
     }
 }
 
