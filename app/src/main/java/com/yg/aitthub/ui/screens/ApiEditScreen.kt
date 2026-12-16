@@ -37,7 +37,6 @@ import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassSection
-import com.yg.aitthub.ui.components.LiquidBackdrop
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
 
@@ -69,8 +68,6 @@ fun ApiEditScreen(nav: NavController, configId: String?) {
         onBack = { nav.popBackStack() },
     ) { pad ->
         Box(Modifier.fillMaxSize()) {
-            LiquidBackdrop()
-
             var name by remember(existing.id) { mutableStateOf(existing.name) }
             var baseUrl by remember(existing.id) { mutableStateOf(existing.baseUrl) }
             var model by remember(existing.id) { mutableStateOf(existing.model) }

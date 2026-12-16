@@ -35,16 +35,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.tts.ProviderRegistry
 import com.yg.aitthub.ui.components.AppScreenScaffold
+import com.yg.aitthub.ui.components.experienceMaterial
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassRow
-import com.yg.aitthub.ui.components.LiquidBackdrop
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.GlowBlue
 import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowViolet
 import com.yg.aitthub.ui.theme.MonoStyle
+import com.yg.aitthub.ui.theme.StyleTokens
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -64,10 +65,7 @@ fun ApiListScreen(nav: NavController) {
             GhostPill(text = "添加", onClick = { showPicker = true })
         },
     ) { pad ->
-        Box(Modifier.fillMaxSize()) {
-            LiquidBackdrop()
-
-            LazyColumn(
+        LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = pad,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -202,7 +200,6 @@ fun ApiListScreen(nav: NavController) {
 
                 item(key = "tail") { Spacer(Modifier.height(20.dp)) }
             }
-        }
     }
 
     // 厂商选择
@@ -225,13 +222,11 @@ fun ApiListScreen(nav: NavController) {
 private fun ProviderPickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.experienceMaterial(corner = StyleTokens.current().panelRadius),
+        containerColor = Color.Transparent,
+        shape = RoundedCornerShape(StyleTokens.current().panelRadius),
     ) {
-        Column(
-            Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "选择厂商",
                 style = MaterialTheme.typography.titleLarge,

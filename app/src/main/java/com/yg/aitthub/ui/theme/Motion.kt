@@ -44,6 +44,9 @@ object Motion {
         stiffness = 1600f,
     )
 
+    /** Small dock indicator: interruptible selection spring with a restrained settle. */
+    fun <T> dock(damping: Float = .86f): FiniteAnimationSpec<T> = spring(dampingRatio = damping, stiffness = 390f)
+
     /**
      * 手势/动量（预留）。
      *

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +56,7 @@ import com.yg.aitthub.App
 import com.yg.aitthub.BuildConfig
 import com.yg.aitthub.data.model.AppThemeStyle
 import com.yg.aitthub.ui.components.AppScreenContentPadding
+import com.yg.aitthub.ui.components.ExperienceAlertDialog as AlertDialog
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassRow
 import com.yg.aitthub.ui.components.GlassSection
@@ -80,7 +80,7 @@ fun SettingsScreen(nav: NavController) {
     fun open(route: String) = nav.navigate(route) { launchSingleTop = true }
 
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize().background(colors.background), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = StudioContentWidth).fillMaxSize(),
             contentPadding = AppScreenContentPadding,

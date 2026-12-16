@@ -20,6 +20,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.yg.aitthub.data.model.NarrationMode
 import com.yg.aitthub.ui.StudioViewModel
+import com.yg.aitthub.ui.components.ExperienceSurface
+import com.yg.aitthub.ui.components.ExperienceAlertDialog as AlertDialog
+import com.yg.aitthub.ui.components.LocalStudioBottomInset
 import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.navigateTab
 import com.yg.aitthub.ui.rememberMainViewModel
@@ -51,7 +54,7 @@ internal fun DialogueScreen(nav: NavController, model: StudioViewModel) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = 720.dp).fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 22.dp + LocalStudioBottomInset.current),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item("heading") {
@@ -75,7 +78,7 @@ internal fun DialogueScreen(nav: NavController, model: StudioViewModel) {
                 }
             } else if (state.producing) {
                 item("running") {
-                    Card(Modifier.fillMaxWidth()) {
+                    ExperienceSurface(Modifier.fillMaxWidth(), corner = 22.dp) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(state.activeTitle, style = MaterialTheme.typography.titleLarge)
                             Text(progress.stage.ifBlank { "正在准备" })
@@ -90,7 +93,7 @@ internal fun DialogueScreen(nav: NavController, model: StudioViewModel) {
                 }
             } else {
                 item("chapter") {
-                    Card(Modifier.fillMaxWidth()) {
+                    ExperienceSurface(Modifier.fillMaxWidth(), corner = 20.dp) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("制作章节", style = MaterialTheme.typography.titleMedium)
                             OutlinedButton(onClick = { showChapters = true }, modifier = Modifier.fillMaxWidth()) {
@@ -119,7 +122,7 @@ internal fun DialogueScreen(nav: NavController, model: StudioViewModel) {
                     AutoEmotionCard(draft, model::edit)
                 }
                 item("soundtrack") {
-                    Card(Modifier.fillMaxWidth()) {
+                    ExperienceSurface(Modifier.fillMaxWidth(), corner = 20.dp) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("本章配乐", style = MaterialTheme.typography.titleMedium)
                             Text("仅使用你选的音乐。开启 AI 编排后可自动匹配音效。", style = MaterialTheme.typography.bodySmall)

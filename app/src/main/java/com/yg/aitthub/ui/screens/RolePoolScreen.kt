@@ -22,7 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
+import com.yg.aitthub.ui.components.ExperienceAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,7 +50,6 @@ import com.yg.aitthub.ui.components.AppScreenContentPadding
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
-import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.components.filterVoices
 import com.yg.aitthub.ui.rememberMainViewModel
@@ -77,8 +76,6 @@ fun RolePoolScreen(nav: NavController) {
     var showCreate by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
-        GlowBackground()
-
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = AppScreenContentPadding,
@@ -254,7 +251,6 @@ private fun PoolEditorDialog(
     var roles by remember { mutableStateOf(pool.roles) }
 
     AlertDialog(
-        shape = MaterialTheme.shapes.large,
         onDismissRequest = onDismiss,
         title = { Text("编辑角色池") },
         text = {
@@ -421,7 +417,6 @@ private fun RoleEditorRow(
 private fun CreatePoolDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
-        shape = MaterialTheme.shapes.large,
         onDismissRequest = onDismiss,
         title = { Text("新建角色池") },
         text = {

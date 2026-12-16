@@ -73,32 +73,32 @@ val LocalStyleTokens = compositionLocalOf { StyleTokens.Glass }
  * ```
  */
 object StyleTokens {
-    /** 海玻璃：薄描边和浅色纸面，仅在背景保留一层极淡色调。 */
+/** Liquid Glass: generous continuous radii and luminous, thin edges. */
     val Glass = StyleSpec(
-        buttonRadius = 24.dp,
-        cardRadius = 24.dp,
-        panelRadius = 30.dp,
-        fieldRadius = 16.dp,
-        chipRadius = 16.dp,
+        buttonRadius = 22.dp,
+        cardRadius = 28.dp,
+        panelRadius = 34.dp,
+        fieldRadius = 20.dp,
+        chipRadius = 18.dp,
         hasBorder = true,
         borderWidth = 1.dp,
         hasGlassHighlight = true,
         useGlassBackdrop = true,
-        elevation = 0.dp,
+        elevation = 12.dp,
     )
 
-    /** 苹果原生：中等圆角、发丝描边、白卡、无玻璃效果。 */
+    /** Soft Neumorphism: compact geometry and solid tactile planes. */
     val Apple = StyleSpec(
-        buttonRadius = 28.dp,
-        cardRadius = 24.dp,
-        panelRadius = 30.dp,
-        fieldRadius = 16.dp,
-        chipRadius = 16.dp,
-        hasBorder = true,
-        borderWidth = 0.5.dp,
+        buttonRadius = 16.dp,
+        cardRadius = 20.dp,
+        panelRadius = 26.dp,
+        fieldRadius = 14.dp,
+        chipRadius = 14.dp,
+        hasBorder = false,
+        borderWidth = 0.dp,
         hasGlassHighlight = false,
         useGlassBackdrop = false,
-        elevation = 6.dp,
+        elevation = 7.dp,
     )
 
     /** 深色工具：小圆角、清晰发丝边框、信息密度优先。 */

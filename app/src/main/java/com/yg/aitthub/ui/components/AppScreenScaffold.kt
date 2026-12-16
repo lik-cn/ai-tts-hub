@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,15 +40,14 @@ fun AppScreenScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (contentPadding: PaddingValues) -> Unit,
 ) {
-    val background = MaterialTheme.colorScheme.background
-    Box(modifier.fillMaxSize().background(background), contentAlignment = Alignment.TopCenter) {
+    Box(modifier.fillMaxSize().background(Color.Transparent), contentAlignment = Alignment.TopCenter) {
         Scaffold(
             modifier = Modifier.widthIn(max = StudioContentWidth).fillMaxSize(),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 AppTopBar(title = title, subtitle = subtitle, onBack = onBack, actions = actions)
             },
-            containerColor = background,
+            containerColor = Color.Transparent,
         ) { insets ->
             content(
                 PaddingValues(
@@ -72,19 +72,19 @@ fun AppTopBar(
 ) {
     Row(
         modifier = modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .heightIn(min = 68.dp)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(Motion.TOUCH_TARGET.dp)) {
+        IconButton(onClick = onBack, modifier = Modifier.size(Motion.TOUCH_TARGET.dp)
+            .experienceMaterial(selected = true, corner = 18.dp)) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "返回",
                 tint = MaterialTheme.colorScheme.onBackground,
             )
         }
-        Column(Modifier.weight(1f).padding(start = 4.dp, end = 8.dp)) {
+        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(
                 title,
                 modifier = Modifier.semantics { heading() },
@@ -111,9 +111,10 @@ internal val StudioContentWidth = 760.dp
 private val ScreenBottom = 24.dp
 
 /** 顶层标签页共用内边距，直接传给 LazyColumn。 */
-val AppScreenContentPadding = PaddingValues(
-    start = Motion.SCREEN_GUTTER.dp,
-    end = Motion.SCREEN_GUTTER.dp,
-    top = Motion.SCREEN_TOP.dp,
-    bottom = ScreenBottom,
-)
+val AppScreenContentPadding: PaddingValues
+    @Composable get() = PaddingValues(
+        start = Motion.SCREEN_GUTTER.dp,
+        end = Motion.SCREEN_GUTTER.dp,
+        top = Motion.SCREEN_TOP.dp,
+        bottom = ScreenBottom + LocalStudioBottomInset.current,
+    )

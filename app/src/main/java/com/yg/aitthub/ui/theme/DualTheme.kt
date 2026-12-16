@@ -14,17 +14,62 @@ val LocalResolvedDark = compositionLocalOf { false }
 /** Complete semantic palette. All components inherit the same resolved appearance. */
 fun experienceColors(style: VisualStyle, dark: Boolean): ColorScheme {
     val soft = style == VisualStyle.NEUMORPHISM
-    val bg = Color(if (dark) { if (soft) 0xFF24272D else 0xFF101821 } else { if (soft) 0xFFE9E7E2 else 0xFFF6F7F9 })
-    val surface = Color(if (dark) { if (soft) 0xFF282B32 else 0xFF1C2834 } else { if (soft) 0xFFECEAE5 else 0xFFFFFFFF })
-    val raised = Color(if (dark) 0xFF303844 else if (soft) 0xFFF3F1EC else 0xFFEEF1F6)
-    val text = Color(if (dark) 0xFFF2F4F7 else 0xFF222A35)
-    val secondary = Color(if (dark) 0xFFB3BDCA else 0xFF596474)
-    val accent = Color(if (dark) 0xFFC1D1EF else 0xFF3A557E)
-    val accentFill = Color(if (dark) 0xFF34445C else 0xFFDBE4F1)
-    val edge = Color(if (dark) 0xFF4A5462 else 0xFFBCC3CD)
+    val bg = Color(when {
+        soft && dark -> 0xFF202A2D
+        soft -> 0xFFE9E4DA
+        dark -> 0xFF071722
+        else -> 0xFFDCE8F0
+    })
+    val surface = Color(when {
+        soft && dark -> 0xFF273235
+        soft -> 0xFFEDE9E1
+        dark -> 0xFF122B3A
+        else -> 0xFFEAF4FA
+    })
+    val raised = Color(when {
+        soft && dark -> 0xFF303C3F
+        soft -> 0xFFF4F0E8
+        dark -> 0xFF1C3A49
+        else -> 0xFFF8FCFF
+    })
+    val text = Color(when {
+        soft && dark -> 0xFFE7E9E1
+        soft -> 0xFF332F2A
+        dark -> 0xFFE7F4F7
+        else -> 0xFF102A39
+    })
+    val secondary = Color(when {
+        soft && dark -> 0xFFB9C0B9
+        soft -> 0xFF6D665D
+        dark -> 0xFFAAC4CF
+        else -> 0xFF496675
+    })
+    val accent = Color(when {
+        soft && dark -> 0xFFD5B68B
+        soft -> 0xFF85634B
+        dark -> 0xFF56D7CC
+        else -> 0xFF087F89
+    })
+    val accentFill = Color(when {
+        soft && dark -> 0xFF4B4135
+        soft -> 0xFFE0D3BD
+        dark -> 0xFF17454D
+        else -> 0xFFBFE8E8
+    })
+    val edge = Color(when {
+        soft && dark -> 0xFF4A5756
+        soft -> 0xFFB7AEA0
+        dark -> 0xFF42616D
+        else -> 0xFF9DB9C3
+    })
     val scheme = if (dark) darkColorScheme() else lightColorScheme()
     return scheme.copy(
-        primary = accent, onPrimary = Color(if (dark) 0xFF1C2A42 else 0xFFFFFFFF),
+        primary = accent, onPrimary = Color(when {
+            soft && dark -> 0xFF29251F
+            soft -> 0xFFFFFFFF
+            dark -> 0xFF06242A
+            else -> 0xFFFFFFFF
+        }),
         primaryContainer = accentFill, onPrimaryContainer = text,
         secondary = secondary, onSecondary = bg, secondaryContainer = raised, onSecondaryContainer = text,
         tertiary = accent, onTertiary = bg, tertiaryContainer = raised, onTertiaryContainer = text,

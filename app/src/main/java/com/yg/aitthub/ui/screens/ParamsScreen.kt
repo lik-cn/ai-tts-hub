@@ -43,7 +43,6 @@ import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassSection
 import com.yg.aitthub.ui.components.ParamSlider
 import com.yg.aitthub.ui.components.UnsupportedNote
-import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberMainViewModel
 import com.yg.aitthub.ui.theme.MonoStyle
@@ -61,8 +60,6 @@ fun ParamsScreen(nav: NavController) {
     val voice = activeCtx.voice
 
     Box(Modifier.fillMaxSize()) {
-        GlowBackground()
-
         if (config == null || voice == null) {
             Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center) {
                 Text("请先选择 API 与音色", style = MaterialTheme.typography.titleMedium)

@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,8 +25,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -51,8 +48,8 @@ import com.yg.aitthub.data.model.FinishedAudio
 import com.yg.aitthub.data.model.ProductPlayMode
 import com.yg.aitthub.data.model.*
 import com.yg.aitthub.ui.components.ExperienceSurface
+import com.yg.aitthub.ui.components.ExperienceAlertDialog as AlertDialog
 import com.yg.aitthub.ui.components.experienceMaterial
-import com.yg.aitthub.ui.theme.LocalExperience
 import com.yg.aitthub.ui.theme.LocalExperienceMotion
 import androidx.compose.animation.animateColorAsState
 import kotlinx.coroutines.launch
@@ -86,7 +83,7 @@ fun ProductPlayerScreen(nav: NavController) {
     val collapse: () -> Unit = { nav.popBackStack() }
     val track = current
     if (track == null) {
-        Column(Modifier.fillMaxSize().background(colors.background),
+        Column(Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text("目前没有播放的成品", style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = collapse) { Text("返回") }
@@ -124,42 +121,71 @@ fun ProductPlayerScreen(nav: NavController) {
                     Icon(Icons.Default.Tune, "播放器外观")
                 }
             }
-            Spacer(Modifier.height(if (config.layout == PlayerLayout.IMMERSIVE) 24.dp else 8.dp))
-            PlayerArtwork(track.title, queue.size > 1, player, collapse, enabled = config.coverMode != CoverMode.LYRICS && config.layout != PlayerLayout.LYRICS) {
-            if (config.layout == PlayerLayout.LYRICS) {
-                ReadingSurface(track.text, coverHeight, config.lyricsMode)
-                Spacer(Modifier.height(12.dp))
-                PlayerDisplay(track.title, track.text, 88.dp, playing, config)
-            } else if (config.layout == PlayerLayout.VINYL) {
-                ExperienceSurface(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                        PlayerDisplay(track.title, track.text, coverHeight - 24.dp, playing, config)
-                    }
-                }
-            } else PlayerDisplay(track.title, track.text, coverHeight, playing, config)
+            val metadata: @Composable () -> Unit = {
+                PlayerTrackMetadata(track, colors) { panel = PlayerPanel.TEXT }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val source = when (track.source) {
-                        "dialogue" -> "对话播讲"
-                        "preview" -> "试听"
-                        else -> "有声书"
-                    }
-                    Text(listOf(track.voiceName, source).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = { panel = PlayerPanel.TEXT }, enabled = track.text.isNotBlank()) {
-                    Icon(Icons.Default.TextSnippet, "查看朗读文本")
+            val artwork: @Composable (Dp) -> Unit = { size ->
+                PlayerArtwork(track.title, queue.size > 1, player, collapse,
+                    enabled = config.coverMode != CoverMode.LYRICS && config.layout != PlayerLayout.LYRICS) {
+                    PlayerDisplay(track.title, track.text, size, playing, config)
                 }
             }
-            key(track.id, preparing) { PlaybackTimeline(player, preparing) }
-            Spacer(Modifier.height(12.dp))
-            ExperienceSurface(Modifier.fillMaxWidth()) {
-                Box(Modifier.padding(horizontal = 8.dp, vertical = 14.dp)) { Transport(player, queue.size > 1, playing, preparing) }
+            val timelineAndTransport: @Composable () -> Unit = {
+                key(track.id, preparing) { PlaybackTimeline(player, preparing) }
+                Spacer(Modifier.height(10.dp))
+                ExperienceSurface(Modifier.fillMaxWidth(), corner = if (config.layout == PlayerLayout.CLASSIC) 18.dp else 28.dp) {
+                    Box(Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) {
+                        Transport(player, queue.size > 1, playing, preparing)
+                    }
+                }
+            }
+            when (config.layout) {
+                PlayerLayout.CLASSIC -> {
+                    metadata()
+                    Spacer(Modifier.height(12.dp))
+                    artwork(coverHeight.coerceAtMost(300.dp))
+                    Spacer(Modifier.height(8.dp))
+                    timelineAndTransport()
+                }
+                PlayerLayout.IMMERSIVE -> {
+                    Spacer(Modifier.height(18.dp))
+                    artwork(coverHeight.coerceAtMost(370.dp))
+                    Spacer(Modifier.height(20.dp))
+                    metadata()
+                    Spacer(Modifier.height(8.dp))
+                    timelineAndTransport()
+                }
+                PlayerLayout.VINYL -> {
+                    ExperienceSurface(Modifier.fillMaxWidth(), corner = 32.dp) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+                            artwork(coverHeight.coerceAtMost(340.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    metadata()
+                    timelineAndTransport()
+                }
+                PlayerLayout.LYRICS -> {
+                    ReadingSurface(track.text, (maxHeight * .52f).coerceIn(240.dp, 460.dp), config.lyricsMode)
+                    Spacer(Modifier.height(14.dp))
+                    if (config.coverMode == CoverMode.LYRICS) {
+                        metadata()
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.width(76.dp)) {
+                                PlayerDisplay(track.title, track.text, 76.dp, playing, config, compact = true)
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Box(Modifier.weight(1f)) { metadata() }
+                        }
+                    }
+                    if (config.coverMode == CoverMode.VISUALIZER) {
+                        Text("当前音频未提供频谱数据，已显示封面", style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    timelineAndTransport()
+                }
             }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -208,6 +234,32 @@ fun ProductPlayerScreen(nav: NavController) {
             text = { key(track.id) { Text(track.text, Modifier.verticalScroll(rememberScrollState())) } },
             confirmButton = { TextButton(onClick = dismiss) { Text("完成") } })
         null -> Unit
+    }
+}
+
+@Composable
+private fun PlayerTrackMetadata(
+    track: FinishedAudio,
+    colors: androidx.compose.material3.ColorScheme,
+    modifier: Modifier = Modifier,
+    onShowText: () -> Unit,
+) {
+    Row(modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(track.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val source = when (track.source) {
+                "dialogue" -> "对话播讲"
+                "preview" -> "试听"
+                else -> "有声书"
+            }
+            Text(listOf(track.voiceName, source).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = onShowText, enabled = track.text.isNotBlank()) {
+            Icon(Icons.Default.TextSnippet, "查看朗读文本")
+        }
     }
 }
 
@@ -266,27 +318,36 @@ private fun Transport(player: ProductPlayer, canSkip: Boolean, playing: Boolean,
     fun jump(delta: Long) {
         if (duration > 0L) player.seekTo((player.positionMs.value + delta).coerceIn(0L, duration).toFloat() / duration)
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = player::previous, enabled = canSkip) { Icon(Icons.Default.SkipPrevious, "上一首", Modifier.size(30.dp)) }
-        IconButton(onClick = { jump(-15_000L) }, enabled = !preparing && duration > 0,
-            modifier = Modifier.semantics { contentDescription = "后退 15 秒" }) { Text("−15", fontWeight = FontWeight.Bold) }
-        Box(Modifier.size(72.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
-            .experienceMaterial(inset = pressed, selected = true).semantics { contentDescription = when {
-                preparing -> "正在准备"
-                playing -> "暂停"
-                else -> "播放"
-            } }.clickable(interactionSource = interaction, indication = null, enabled = !preparing,
-                role = Role.Button, onClick = player::toggle), contentAlignment = Alignment.Center) {
-            if (preparing) {
-                if (reduce) Icon(Icons.Default.HourglassEmpty, null, tint = colors.onPrimary)
-                else CircularProgressIndicator(Modifier.size(30.dp), color = colors.onPrimaryContainer, strokeWidth = 3.dp)
-            } else Crossfade(playing, animationSpec = tween(if (reduce) 0 else Motion.FEEDBACK), label = "playIcon") { active ->
-                Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow, null, Modifier.size(40.dp), tint = colors.onPrimaryContainer)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 280.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+        Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = player::previous, enabled = canSkip) { Icon(Icons.Default.SkipPrevious, "上一首", Modifier.size(30.dp)) }
+                if (!compact) IconButton(onClick = { jump(-15_000L) }, enabled = !preparing && duration > 0,
+                    modifier = Modifier.semantics { contentDescription = "后退 15 秒" }) { Text("−15", fontWeight = FontWeight.Bold) }
+                Box(Modifier.size(72.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                    .experienceMaterial(inset = pressed, selected = true, corner = 36.dp).semantics { contentDescription = when {
+                        preparing -> "正在准备"
+                        playing -> "暂停"
+                        else -> "播放"
+                    } }.clickable(interactionSource = interaction, indication = null, enabled = !preparing,
+                        role = Role.Button, onClick = player::toggle), contentAlignment = Alignment.Center) {
+                    if (preparing) {
+                        if (reduce) Icon(Icons.Default.HourglassEmpty, null, tint = colors.onPrimaryContainer)
+                        else CircularProgressIndicator(Modifier.size(30.dp), color = colors.onPrimaryContainer, strokeWidth = 3.dp)
+                    } else Crossfade(playing, animationSpec = tween(if (reduce) 0 else Motion.FEEDBACK), label = "playIcon") { active ->
+                        Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow, null, Modifier.size(40.dp), tint = colors.onPrimaryContainer)
+                    }
+                }
+                if (!compact) IconButton(onClick = { jump(15_000L) }, enabled = !preparing && duration > 0,
+                    modifier = Modifier.semantics { contentDescription = "前进 15 秒" }) { Text("+15", fontWeight = FontWeight.Bold) }
+                IconButton(onClick = player::next, enabled = canSkip) { Icon(Icons.Default.SkipNext, "下一首", Modifier.size(30.dp)) }
+            }
+            if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(modifier = Modifier.weight(1f), onClick = { jump(-15_000L) }, enabled = !preparing && duration > 0) { Text("后退 15 秒") }
+                TextButton(modifier = Modifier.weight(1f), onClick = { jump(15_000L) }, enabled = !preparing && duration > 0) { Text("前进 15 秒") }
             }
         }
-        IconButton(onClick = { jump(15_000L) }, enabled = !preparing && duration > 0,
-            modifier = Modifier.semantics { contentDescription = "前进 15 秒" }) { Text("+15", fontWeight = FontWeight.Bold) }
-        IconButton(onClick = player::next, enabled = canSkip) { Icon(Icons.Default.SkipNext, "下一首", Modifier.size(30.dp)) }
     }
 }
 

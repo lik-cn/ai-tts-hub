@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
@@ -53,11 +54,11 @@ import androidx.navigation.NavController
 import com.yg.aitthub.App
 import com.yg.aitthub.data.model.VoiceRecord
 import com.yg.aitthub.ui.components.AppScreenScaffold
+import com.yg.aitthub.ui.components.experienceMaterial
 import com.yg.aitthub.ui.components.BlackPill
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
-import com.yg.aitthub.ui.components.LiquidBackdrop
 import com.yg.aitthub.ui.components.StaggerIn
 import com.yg.aitthub.ui.rememberActiveContext
 import com.yg.aitthub.ui.rememberMainViewModel
@@ -65,6 +66,7 @@ import com.yg.aitthub.ui.theme.GlowBlue
 import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowViolet
 import com.yg.aitthub.ui.theme.MonoStyle
+import com.yg.aitthub.ui.theme.StyleTokens
 import kotlinx.coroutines.launch
 
 @OptIn(
@@ -184,8 +186,6 @@ fun VoiceScreen(nav: NavController) {
         },
     ) { pad ->
         Box(Modifier.fillMaxSize()) {
-            LiquidBackdrop()
-
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
@@ -408,13 +408,11 @@ private fun ManualVoiceSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.experienceMaterial(corner = StyleTokens.current().panelRadius),
+        containerColor = Color.Transparent,
+        shape = RoundedCornerShape(StyleTokens.current().panelRadius),
     ) {
-        Column(
-            Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("手动添加音色", style = MaterialTheme.typography.titleLarge)
             Text(
                 "Voice ID 请查阅厂商文档",

@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AlertDialog
+import com.yg.aitthub.ui.components.ExperienceAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -59,7 +59,6 @@ import com.yg.aitthub.ui.components.AppScreenContentPadding
 import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
-import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.theme.GlowCyan
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -201,8 +200,6 @@ internal fun SoundPanel(nav: NavController, embedded: Boolean, state: SoundPanel
     }
 
     Box(Modifier.fillMaxSize()) {
-        if (!embedded) GlowBackground()
-
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = AppScreenContentPadding,
@@ -403,7 +400,6 @@ internal fun SoundPanel(nav: NavController, embedded: Boolean, state: SoundPanel
         val effect = effects.firstOrNull { it.id == state.editingId.value }
         if (effect != null) {
             AlertDialog(
-                shape = MaterialTheme.shapes.large,
                 onDismissRequest = { state.editingId.value = "" },
                 title = { Text("编辑音效") },
                 text = {

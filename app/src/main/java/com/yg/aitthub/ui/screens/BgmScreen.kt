@@ -27,7 +27,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AlertDialog
+import com.yg.aitthub.ui.components.ExperienceAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -68,7 +68,6 @@ import com.yg.aitthub.ui.components.GhostPill
 import com.yg.aitthub.ui.components.GlassField
 import com.yg.aitthub.ui.components.GlassPanel
 import com.yg.aitthub.ui.components.GlassSection
-import com.yg.aitthub.ui.components.GlowBackground
 import com.yg.aitthub.ui.theme.GlowBlue
 import com.yg.aitthub.ui.theme.GlowCyan
 import com.yg.aitthub.ui.theme.GlowViolet
@@ -164,8 +163,6 @@ internal fun BgmPanel(nav: NavController, embedded: Boolean, state: BgmPanelStat
     }
 
     Box(Modifier.fillMaxSize()) {
-        if (!embedded) GlowBackground()
-
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = AppScreenContentPadding,
@@ -505,7 +502,6 @@ internal fun BgmPanel(nav: NavController, embedded: Boolean, state: BgmPanelStat
     val renamingTrack = library.tracks.firstOrNull { it.id == state.renamingId.value }
     if (renamingTrack != null) {
         AlertDialog(
-            shape = MaterialTheme.shapes.large,
             onDismissRequest = { state.renamingId.value = "" },
             title = { Text("重命名曲目") },
             text = {

@@ -23,6 +23,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.yg.aitthub.ui.theme.LocalReduceMotion
+import com.yg.aitthub.ui.theme.LocalExperience
+import com.yg.aitthub.ui.theme.LocalResolvedDark
+import com.yg.aitthub.data.model.VisualStyle
 import com.yg.aitthub.ui.theme.MonoStyle
 import com.yg.aitthub.ui.theme.Motion
 import com.yg.aitthub.util.formatDuration
@@ -41,6 +44,8 @@ fun PlayerScrubber(
 ) {
     val reduce = LocalReduceMotion.current
     val colors = MaterialTheme.colorScheme
+    val soft = LocalExperience.current.visualStyle == VisualStyle.NEUMORPHISM
+    val dark = LocalResolvedDark.current
     val preview by rememberUpdatedState(onScrub)
     val commit by rememberUpdatedState(onScrubFinished)
     var draft by remember(durationMs) { mutableStateOf<Float?>(null) }
@@ -100,6 +105,13 @@ fun PlayerScrubber(
                     if (w > 0f) drawRoundRect(color, Offset(0f, y - h / 2), Size(w, h), CornerRadius(h / 2, h / 2))
                 }
                 segment(1f, colors.onSurface.copy(alpha = .13f))
+                if (soft) {
+                    // Consistent top shade/bottom light marks an inset groove without moving hit targets.
+                    drawLine(if (dark) Color.Black.copy(alpha = .32f) else Color.Black.copy(alpha = .12f),
+                        Offset(0f, y - h / 2), Offset(size.width, y - h / 2), 1.dp.toPx())
+                    drawLine(Color.White.copy(alpha = if (dark) .12f else .75f),
+                        Offset(0f, y + h / 2), Offset(size.width, y + h / 2), 1.dp.toPx())
+                }
                 segment(buffered, colors.onSurface.copy(alpha = .25f))
                 segment(shown, colors.primary)
                 if (enabled) {

@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,7 +19,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -35,7 +33,9 @@ import com.yg.aitthub.audio.ProductPlaybackService
 import com.yg.aitthub.data.model.AppState
 import com.yg.aitthub.data.model.FinishedAudio
 import com.yg.aitthub.ui.components.BookCover
-import com.yg.aitthub.ui.components.LiquidBackdrop
+import com.yg.aitthub.ui.components.ExperienceAlertDialog as AlertDialog
+import com.yg.aitthub.ui.components.LocalStudioBottomInset
+import com.yg.aitthub.ui.components.experienceMaterial
 import com.yg.aitthub.ui.theme.Motion
 import com.yg.aitthub.util.formatDuration
 import com.yg.aitthub.util.formatSize
@@ -150,7 +150,6 @@ fun ProductsScreen(nav: NavController) {
     }
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
-        LiquidBackdrop()
         Column(Modifier.fillMaxSize().padding(horizontal = Motion.SCREEN_GUTTER.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) {
@@ -207,7 +206,8 @@ fun ProductsScreen(nav: NavController) {
                 }
             }
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = Motion.SCREEN_BOTTOM.dp)) {
+                contentPadding = PaddingValues(bottom = Motion.SCREEN_BOTTOM.dp + LocalStudioBottomInset.current),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (visible.isEmpty()) item {
                     Column(Modifier.fillMaxWidth().padding(vertical = 42.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (shelf.isEmpty()) BookCover("成品库", Modifier.size(100.dp, 128.dp))
@@ -293,8 +293,8 @@ private fun ProductRow(
         playing -> "播放中"
         else -> "已暂停"
     }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-        .background(colors.primary.copy(alpha = if (checked || (active && !selecting)) .10f else 0f))
+    Row(Modifier.fillMaxWidth()
+        .experienceMaterial(selected = checked || (active && !selecting), corner = 16.dp)
         .semantics { stateDescription = if (selecting) (if (checked) "已选" else "未选") else status }
         .combinedClickable(onClick = onClick, onLongClick = onLongClick,
             onLongClickLabel = if (selecting) "切换选择" else "多选")

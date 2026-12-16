@@ -8,16 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -27,10 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -41,9 +32,16 @@ import com.yg.aitthub.App
 import com.yg.aitthub.audio.ProductPlayer
 import com.yg.aitthub.ui.components.BookCover
 import com.yg.aitthub.ui.components.ExperienceSurface
-import com.yg.aitthub.ui.components.experienceMaterial
+import com.yg.aitthub.ui.components.LocalHazeState
+import com.yg.aitthub.ui.components.LocalStudioBottomInset
+import com.yg.aitthub.ui.components.StudioBackdrop
+import com.yg.aitthub.ui.components.canUseBackdropBlur
+import com.yg.aitthub.ui.components.DockItem
+import com.yg.aitthub.ui.components.StudioDock
 import com.yg.aitthub.ui.screens.*
 import com.yg.aitthub.ui.theme.*
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 class MainActivity : ComponentActivity() {
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -100,100 +98,96 @@ fun AppRoot() {
     val index = tabs.indexOfFirst { it.route == route }
     val reduce = LocalReduceMotion.current
     val messages = remember { SnackbarHostState() }
+    val hazeState = remember { HazeState() }
+    val experience = LocalExperience.current
+    val blurEnabled = index >= 0 && canUseBackdropBlur(experience.visualStyle, experience.lowPowerEffects,
+        Build.VERSION.SDK_INT, LocalView.current.isHardwareAccelerated)
+    val direction = LocalLayoutDirection.current
     MessageHost(rememberMainViewModel(), messages)
     val player = (LocalContext.current.applicationContext as App).productPlayer
     val studio: StudioViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    Scaffold(
-        snackbarHost = { SnackbarHost(messages) },
-        contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = {
-            if (index >= 0) {
-                Surface(color = MaterialTheme.colorScheme.background) {
+    CompositionLocalProvider(LocalHazeState provides if (blurEnabled) hazeState else null) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(messages) },
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            bottomBar = {
+                if (index >= 0) {
                     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
                         MiniTransport(player) { nav.navigate("product_player") { launchSingleTop = true } }
-                        ExperienceSurface(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth()) {
-                        StudioNavigation(index) { target ->
+                        StudioNavigation(index, open = { target ->
                             if (tabs.any { it.route == target }) nav.navigateTab(target)
                             else nav.navigate(target) { launchSingleTop = true }
-                        }
-                        }
+                        })
+                    }
+                }
+            },
+        ) { padding ->
+            val pagePadding = PaddingValues(
+                start = padding.calculateStartPadding(direction),
+                end = padding.calculateEndPadding(direction),
+                top = padding.calculateTopPadding(),
+                bottom = if (index >= 0) 0.dp else padding.calculateBottomPadding(),
+            )
+            val bottomInset = if (index >= 0) padding.calculateBottomPadding() else 0.dp
+            CompositionLocalProvider(LocalStudioBottomInset provides bottomInset) {
+                Box(Modifier.fillMaxSize().then(if (blurEnabled) Modifier.hazeSource(hazeState) else Modifier)) {
+                    StudioBackdrop()
+                    NavHost(
+                        navController = nav, startDestination = "home",
+                        modifier = Modifier.fillMaxSize().padding(pagePadding).consumeWindowInsets(padding),
+                        enterTransition = {
+                            when {
+                                reduce -> EnterTransition.None
+                                targetState.destination.route == "product_player" -> slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 3 } + fadeIn(tween(Motion.FADE))
+                                else -> fadeIn(tween(Motion.FADE, easing = Motion.EaseOut))
+                            }
+                        },
+                        exitTransition = { if (reduce) ExitTransition.None else fadeOut(tween(Motion.FADE_OUT)) },
+                        popEnterTransition = { if (reduce) EnterTransition.None else fadeIn(tween(Motion.FADE)) },
+                        popExitTransition = {
+                            when {
+                                reduce -> ExitTransition.None
+                                initialState.destination.route == "product_player" -> slideOutVertically(tween(Motion.PAGE_EXIT)) { it / 3 } + fadeOut(tween(Motion.FADE_OUT))
+                                else -> fadeOut(tween(Motion.FADE_OUT))
+                            }
+                        },
+                    ) {
+                        composable("home") { HomeScreen(nav, studio) }
+                        composable("dialogue") { DialogueScreen(nav, studio) }
+                        composable("materials") { MaterialsScreen(nav) }
+                        composable("products") { ProductsScreen(nav) }
+                        composable("settings") { SettingsScreen(nav) }
+                        composable("api") { ApiListScreen(nav) }
+                        composable("api/edit?configId={configId}") { e -> ApiEditScreen(nav, e.arguments?.getString("configId")?.takeIf { it != "new" }) }
+                        composable("voices") { VoiceScreen(nav) }
+                        composable("params") { ParamsScreen(nav) }
+                        composable("preview") { PreviewScreen(nav) }
+                        composable("llm") { LlmSettingsScreen(nav) }
+                        composable("bgm") { BgmScreen(nav) }
+                        composable("rolepools") { RolePoolScreen(nav) }
+                        composable("sounds") { SoundLibraryScreen(nav) }
+                        composable("product_player") { ProductPlayerScreen(nav) }
                     }
                 }
             }
-        },
-    ) { padding ->
-        NavHost(
-            navController = nav, startDestination = "home",
-            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-            enterTransition = {
-                when {
-                    reduce -> EnterTransition.None
-                    targetState.destination.route == "product_player" -> slideInVertically(tween(Motion.PAGE_ENTER, easing = Motion.EaseOut)) { it / 3 } + fadeIn(tween(Motion.FADE))
-                    else -> fadeIn(tween(Motion.FADE, easing = Motion.EaseOut))
-                }
-            },
-            exitTransition = { if (reduce) ExitTransition.None else fadeOut(tween(Motion.FADE_OUT)) },
-            popEnterTransition = { if (reduce) EnterTransition.None else fadeIn(tween(Motion.FADE)) },
-            popExitTransition = {
-                when {
-                    reduce -> ExitTransition.None
-                    initialState.destination.route == "product_player" -> slideOutVertically(tween(Motion.PAGE_EXIT)) { it / 3 } + fadeOut(tween(Motion.FADE_OUT))
-                    else -> fadeOut(tween(Motion.FADE_OUT))
-                }
-            },
-        ) {
-            composable("home") { HomeScreen(nav, studio) }
-            composable("dialogue") { DialogueScreen(nav, studio) }
-            composable("materials") { MaterialsScreen(nav) }
-            composable("products") { ProductsScreen(nav) }
-            composable("settings") { SettingsScreen(nav) }
-            composable("api") { ApiListScreen(nav) }
-            composable("api/edit?configId={configId}") { e -> ApiEditScreen(nav, e.arguments?.getString("configId")?.takeIf { it != "new" }) }
-            composable("voices") { VoiceScreen(nav) }
-            composable("params") { ParamsScreen(nav) }
-            composable("preview") { PreviewScreen(nav) }
-            composable("llm") { LlmSettingsScreen(nav) }
-            composable("bgm") { BgmScreen(nav) }
-            composable("rolepools") { RolePoolScreen(nav) }
-            composable("sounds") { SoundLibraryScreen(nav) }
-            composable("product_player") { ProductPlayerScreen(nav) }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StudioNavigation(index: Int, open: (String) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val reduce = LocalReduceMotion.current
     var menu by remember { mutableIntStateOf(-1) }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-        val step = maxWidth / tabs.size
-        val indicator by animateDpAsState(step * index, if (reduce) snap() else Motion.move(), label = "tab position")
-        Box(Modifier.offset(x = indicator).width(step).padding(horizontal = 3.dp).height(56.dp)
-            .background(colors.primary.copy(alpha = .12f), RoundedCornerShape(StyleTokens.current().buttonRadius)))
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            tabs.forEachIndexed { i, tab ->
-                val active = i == index
-                val tint by animateColorAsState(if (active) colors.primary else colors.onSurfaceVariant,
-                    if (reduce) snap() else Motion.standard(), label = "tab color")
-                Box(Modifier.weight(1f)) {
-                    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics { selected = active }
-                        .combinedClickable(role = Role.Tab, onLongClickLabel = "快捷操作", onLongClick = { menu = i }, onClick = { open(tab.route) }),
-                        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(tab.icon, null, Modifier.size(22.dp), tint = tint)
-                        Text(tab.label, color = tint, style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
-                    }
-                    DropdownMenu(expanded = menu == i, onDismissRequest = { menu = -1 }) {
-                        tab.shortcuts.forEach { (label, path) ->
-                            DropdownMenuItem(text = { Text(label) }, onClick = { menu = -1; open(path) })
-                        }
-                    }
+    StudioDock(items = tabs.map { DockItem(it.label, it.icon) }, selectedIndex = index,
+        onSelect = { open(tabs[it].route) }, onLongClick = { menu = it },
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+        itemOverlay = { i ->
+            DropdownMenu(expanded = menu == i, onDismissRequest = { menu = -1 }) {
+                tabs[i].shortcuts.forEach { (label, path) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = { menu = -1; open(path) })
                 }
             }
-        }
-    }
+        })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -205,7 +199,7 @@ private fun MiniTransport(player: ProductPlayer, open: () -> Unit) {
     val preparing by player.preparing.collectAsStateWithLifecycle()
     val progress = player.progress.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
-    ExperienceSurface(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth()) {
+    ExperienceSurface(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth(), backdropBlur = true) {
         Column {
             Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClickLabel = "打开播放器", onClick = open),

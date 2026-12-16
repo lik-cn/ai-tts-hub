@@ -28,10 +28,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.yg.aitthub.data.model.*
 import com.yg.aitthub.ui.components.BookCover
 import com.yg.aitthub.ui.components.ExperienceSurface
+import com.yg.aitthub.ui.components.ExperienceAlertDialog as AlertDialog
 import com.yg.aitthub.ui.theme.*
 
 @Composable
-internal fun PlayerDisplay(title: String, text: String, height: Dp, playing: Boolean, config: PlayerExperience) {
+internal fun PlayerDisplay(title: String, text: String, height: Dp, playing: Boolean, config: PlayerExperience,
+    compact: Boolean = false) {
     val reduce = LocalReduceMotion.current || !config.motionEnabled || LocalExperience.current.lowPowerEffects
     val profile = LocalExperienceMotion.current
     when (config.coverMode) {
@@ -41,7 +43,7 @@ internal fun PlayerDisplay(title: String, text: String, height: Dp, playing: Boo
             Crossfade(title, animationSpec = tween(if (reduce) 0 else profile.cover), label = "artwork") {
                 BookCover(it, Modifier.size(height).clip(MaterialTheme.shapes.large))
             }
-            if (config.coverMode == CoverMode.VISUALIZER) Text("当前音频未提供频谱数据，已显示封面", style = MaterialTheme.typography.bodySmall,
+            if (config.coverMode == CoverMode.VISUALIZER && !compact) Text("当前音频未提供频谱数据，已显示封面", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         }
     }

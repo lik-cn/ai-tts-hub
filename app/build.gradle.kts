@@ -104,6 +104,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
+    // Compose sibling backdrop blur for floating glass surfaces (Android RenderEffect path).
+    implementation("dev.chrisbanes.haze:haze:1.5.3")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")

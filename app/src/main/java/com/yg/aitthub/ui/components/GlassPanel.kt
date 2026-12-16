@@ -33,7 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -45,7 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yg.aitthub.data.model.AppThemeStyle
+import com.yg.aitthub.data.model.VisualStyle
+import com.yg.aitthub.ui.theme.LocalExperience
 import com.yg.aitthub.ui.theme.LocalReduceMotion
+import com.yg.aitthub.ui.theme.LocalResolvedDark
 import com.yg.aitthub.ui.theme.LocalThemeStyle
 import com.yg.aitthub.ui.theme.MonoStyle
 import com.yg.aitthub.ui.theme.Motion
@@ -63,23 +66,14 @@ fun GlassPanel(
 ) {
     val tokens = StyleTokens.current()
     val glass = LocalThemeStyle.current == AppThemeStyle.GLASS
-    val radius = if (glass) corner.dp.coerceAtMost(tokens.panelRadius) else tokens.cardRadius
-    val touch = if (onClick != null) {
-        val interaction = remember { MutableInteractionSource() }
-        Modifier.clickable(
-            interactionSource = interaction,
-            indication = androidx.compose.foundation.LocalIndication.current,
-            role = Role.Button,
-            onClick = onClick,
-        ).heightIn(min = Motion.TOUCH_TARGET.dp)
-    } else Modifier
-    Column(
-        modifier.fillMaxWidth()
-            .experienceMaterial(selected = strong, corner = radius)
-            .then(touch)
-            .padding(padding.dp),
-        content = content,
-    )
+    ExperienceSurface(
+        modifier = modifier.fillMaxWidth().then(if (onClick != null) Modifier.heightIn(min = Motion.TOUCH_TARGET.dp) else Modifier),
+        selected = strong,
+        onClick = onClick,
+        corner = if (glass) corner.dp.coerceAtMost(tokens.panelRadius) else androidx.compose.ui.unit.Dp.Unspecified,
+    ) {
+        Column(Modifier.padding(horizontal = padding.dp, vertical = (padding * .82f).dp), content = content)
+    }
 }
 
 /** 只给可交互的按钮做按压反馈，读屏和减少动态时仍保留原生状态。 */
@@ -99,6 +93,15 @@ private fun Modifier.pressFeedback(interaction: MutableInteractionSource): Modif
 }
 
 @Composable
+private fun Modifier.tactileButton(interaction: MutableInteractionSource): Modifier {
+    val settings = LocalExperience.current
+    val pressed by interaction.collectIsPressedAsState()
+    return if (settings.visualStyle == VisualStyle.NEUMORPHISM && !settings.lowPowerEffects) {
+        neumorphicDepth(StyleTokens.current().buttonRadius, pressed, LocalResolvedDark.current)
+    } else this
+}
+
+@Composable
 fun BlackPill(
     text: String,
     onClick: () -> Unit,
@@ -115,16 +118,17 @@ fun BlackPill(
         modifier = modifier.fillMaxWidth()
             .heightIn(min = height.coerceAtLeast(Motion.TOUCH_TARGET).dp)
             .pressFeedback(interaction)
+            .tactileButton(interaction)
             .semantics { if (loading) stateDescription = "处理中" },
         interactionSource = interaction,
-        shape = CircleShape,
+        shape = RoundedCornerShape(StyleTokens.current().buttonRadius),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     ) {
         if (loading && !reduce) {
             CircularProgressIndicator(
                 modifier = Modifier.size(16.dp),
                 strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onPrimary,
             )
             Spacer(Modifier.width(8.dp))
         }
@@ -148,10 +152,10 @@ fun GhostPill(
     FilledTonalButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = height.coerceAtLeast(Motion.TOUCH_TARGET).dp)
-            .pressFeedback(interaction),
+            .pressFeedback(interaction).tactileButton(interaction),
         enabled = enabled,
         interactionSource = interaction,
-        shape = CircleShape,
+        shape = RoundedCornerShape(StyleTokens.current().buttonRadius),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Text(text, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
@@ -173,6 +177,10 @@ fun GlassField(
     enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
+    val glass = LocalExperience.current.visualStyle == VisualStyle.GLASS
+    val fieldDepth = if (!glass && !LocalExperience.current.lowPowerEffects) {
+        Modifier.neumorphicDepth(StyleTokens.current().fieldRadius, inset = true, dark = LocalResolvedDark.current)
+    } else Modifier
     Column(modifier.fillMaxWidth()) {
         if (label != null) {
             Text(
@@ -192,7 +200,7 @@ fun GlassField(
                     color = colors.onSurfaceVariant,
                 )
             },
-            modifier = Modifier.fillMaxWidth().semantics {
+            modifier = Modifier.fillMaxWidth().then(fieldDepth).semantics {
                 contentDescription = label ?: placeholder
             },
             singleLine = singleLine,
@@ -202,9 +210,9 @@ fun GlassField(
             textStyle = if (mono) MonoStyle else MaterialTheme.typography.bodyLarge,
             trailingIcon = trailing,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colors.surface,
-                unfocusedContainerColor = colors.surfaceVariant,
-                disabledContainerColor = colors.surfaceVariant.copy(alpha = 0.45f),
+                focusedContainerColor = if (glass) colors.surface.copy(alpha = .78f) else colors.surfaceVariant,
+                unfocusedContainerColor = if (glass) colors.surface.copy(alpha = .55f) else colors.surfaceVariant,
+                disabledContainerColor = colors.surfaceVariant.copy(alpha = 0.58f),
                 focusedBorderColor = colors.primary,
                 unfocusedBorderColor = colors.outline,
                 disabledBorderColor = Color.Transparent,
@@ -226,16 +234,22 @@ fun GlassSection(
     trailing: (@Composable () -> Unit)? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
             trailing?.invoke()
         }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth(.16f).height(3.dp).background(
+            Brush.horizontalGradient(listOf(colors.primary, colors.tertiary.copy(alpha = .24f))),
+            CircleShape,
+        ))
         if (content != null) {
             Spacer(Modifier.height(12.dp))
             content()
@@ -256,8 +270,8 @@ fun GlassRow(
     Row(
         Modifier.fillMaxWidth()
             .then(touch)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .heightIn(min = Motion.TOUCH_TARGET.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -333,11 +347,9 @@ fun ParamSlider(
 
 @Composable
 fun UnsupportedNote(text: String) {
-    Box(
-        Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
+    ExperienceSurface(Modifier.fillMaxWidth(), inset = true, corner = 14.dp) {
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
