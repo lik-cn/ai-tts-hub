@@ -109,6 +109,7 @@ fun ProductPlayerScreen(nav: NavController) {
     ))), contentAlignment = Alignment.TopCenter) {
         val width = minOf(maxWidth, 520.dp)
         val coverHeight = minOf(width - 64.dp, maxHeight * (if (config.layout == PlayerLayout.CLASSIC) .31f else .42f), 370.dp).coerceAtLeast(96.dp)
+        val lyricsHeight = (maxHeight * .52f).coerceIn(240.dp, 460.dp)
         Column(Modifier.width(width).verticalScroll(scroll)
             .padding(horizontal = if (width < 360.dp) 12.dp else 22.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -166,7 +167,7 @@ fun ProductPlayerScreen(nav: NavController) {
                     timelineAndTransport()
                 }
                 PlayerLayout.LYRICS -> {
-                    ReadingSurface(track.text, (maxHeight * .52f).coerceIn(240.dp, 460.dp), config.lyricsMode)
+                    ReadingSurface(track.text, lyricsHeight, config.lyricsMode)
                     Spacer(Modifier.height(14.dp))
                     if (config.coverMode == CoverMode.LYRICS) {
                         metadata()
